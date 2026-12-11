@@ -7,12 +7,16 @@ export interface StoredUser {
   email: string;
   passwordHash: string;
   fullName: string | null;
+  restaurantName?: string | null;
   phone: string | null;
   role: UserRole;
   isVerified: boolean;
   isBanned?: boolean;
   banReason?: string | null;
   deletedAt?: Date | null;
+  loginCount?: number;
+  lastLoginAt?: Date | null;
+  lastLoginMethod?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -127,12 +131,16 @@ export const userStore = {
             email: u.email,
             passwordHash: u.passwordHash,
             fullName: u.fullName,
+            restaurantName: u.restaurantName ?? null,
             phone: u.phone,
             role: u.role as UserRole,
             isVerified: u.isVerified,
             isBanned: u.isBanned ?? false,
             banReason: u.banReason ?? null,
             deletedAt: u.deletedAt ?? null,
+            loginCount: u.loginCount ?? 0,
+            lastLoginAt: u.lastLoginAt ?? null,
+            lastLoginMethod: u.lastLoginMethod ?? null,
             createdAt: u.createdAt,
             updatedAt: u.updatedAt,
           };
@@ -155,12 +163,16 @@ export const userStore = {
             email: u.email,
             passwordHash: u.passwordHash,
             fullName: u.fullName,
+            restaurantName: u.restaurantName ?? null,
             phone: u.phone,
             role: u.role as UserRole,
             isVerified: u.isVerified,
             isBanned: u.isBanned ?? false,
             banReason: u.banReason ?? null,
             deletedAt: u.deletedAt ?? null,
+            loginCount: u.loginCount ?? 0,
+            lastLoginAt: u.lastLoginAt ?? null,
+            lastLoginMethod: u.lastLoginMethod ?? null,
             createdAt: u.createdAt,
             updatedAt: u.updatedAt,
           };
@@ -183,12 +195,16 @@ export const userStore = {
             email: u.email,
             passwordHash: u.passwordHash,
             fullName: u.fullName,
+            restaurantName: u.restaurantName ?? null,
             phone: u.phone,
             role: u.role as UserRole,
             isVerified: u.isVerified,
             isBanned: u.isBanned ?? false,
             banReason: u.banReason ?? null,
             deletedAt: u.deletedAt ?? null,
+            loginCount: u.loginCount ?? 0,
+            lastLoginAt: u.lastLoginAt ?? null,
+            lastLoginMethod: u.lastLoginMethod ?? null,
             createdAt: u.createdAt,
             updatedAt: u.updatedAt,
           };
@@ -224,12 +240,16 @@ export const userStore = {
             email: u.email,
             passwordHash: u.passwordHash,
             fullName: u.fullName,
+            restaurantName: u.restaurantName ?? null,
             phone: u.phone,
             role: u.role as UserRole,
             isVerified: u.isVerified,
             isBanned: u.isBanned ?? false,
             banReason: u.banReason ?? null,
             deletedAt: u.deletedAt ?? null,
+            loginCount: u.loginCount ?? 0,
+            lastLoginAt: u.lastLoginAt ?? null,
+            lastLoginMethod: u.lastLoginMethod ?? null,
             createdAt: u.createdAt,
             updatedAt: u.updatedAt,
           };
@@ -260,20 +280,26 @@ export const userStore = {
     email: string;
     passwordHash: string;
     fullName?: string;
+    restaurantName?: string;
     phone?: string;
     role?: UserRole;
     isVerified?: boolean;
   }): Promise<StoredUser> {
     const normalized = data.email.toLowerCase().trim();
     const cleanPhone = data.phone?.trim() || null;
+    const cleanRestaurantName = data.restaurantName?.trim() || null;
     const newUser: StoredUser = {
       id: `usr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       email: normalized,
       passwordHash: data.passwordHash,
       fullName: data.fullName || null,
+      restaurantName: cleanRestaurantName,
       phone: cleanPhone,
       role: data.role || "RESTAURANT_OWNER",
       isVerified: data.isVerified || false,
+      loginCount: 0,
+      lastLoginAt: null,
+      lastLoginMethod: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -285,6 +311,7 @@ export const userStore = {
             email: normalized,
             passwordHash: data.passwordHash,
             fullName: data.fullName || null,
+            restaurantName: cleanRestaurantName,
             phone: cleanPhone,
             role: data.role || "RESTAURANT_OWNER",
             isVerified: data.isVerified || false,
@@ -296,9 +323,13 @@ export const userStore = {
           email: u.email,
           passwordHash: u.passwordHash,
           fullName: u.fullName,
+          restaurantName: u.restaurantName ?? null,
           phone: u.phone,
           role: u.role as UserRole,
           isVerified: u.isVerified,
+          loginCount: u.loginCount ?? 0,
+          lastLoginAt: u.lastLoginAt ?? null,
+          lastLoginMethod: u.lastLoginMethod ?? null,
           createdAt: u.createdAt,
           updatedAt: u.updatedAt,
         };
@@ -318,6 +349,7 @@ export const userStore = {
       email: string;
       passwordHash: string;
       fullName: string | null;
+      restaurantName: string | null;
       phone: string | null;
       isVerified: boolean;
       role: UserRole;
@@ -398,6 +430,49 @@ export const userStore = {
       }
     }
     return Array.from(devUsers.values());
+  },
+
+  async recordLogin(params: {
+    userId: string;
+    email: string;
+    method: string;
+    clientIp?: string | undefined;
+    userAgent?: string | undefined;
+  }): Promise<void> {
+    const now = new Date();
+    for (const u of devUsers.values()) {
+      if (u.id === params.userId) {
+        u.loginCount = (u.loginCount || 0) + 1;
+        u.lastLoginAt = now;
+        u.lastLoginMethod = params.method;
+      }
+    }
+
+    if (!isPrismaAvailable()) return;
+
+    try {
+      await Promise.all([
+        prisma.user.update({
+          where: { id: params.userId },
+          data: {
+            loginCount: { increment: 1 },
+            lastLoginAt: now,
+            lastLoginMethod: params.method,
+          },
+        }),
+        prisma.loginLog.create({
+          data: {
+            userId: params.userId,
+            email: params.email.toLowerCase().trim(),
+            method: params.method,
+            ipAddress: params.clientIp ? String(params.clientIp).slice(0, 80) : null,
+            userAgent: params.userAgent ? String(params.userAgent).slice(0, 240) : null,
+          },
+        }),
+      ]);
+    } catch (err) {
+      console.warn("[Login Audit Warning]:", err instanceof Error ? err.message : String(err));
+    }
   },
 
   async softDelete(userId: string): Promise<boolean> {
@@ -734,6 +809,7 @@ export interface StoredPendingRegistration {
   id: string;
   email: string;
   fullName: string | null;
+  restaurantName?: string | null;
   phone: string | null;
   passwordHash: string;
   attempts: number;
@@ -764,11 +840,13 @@ export const pendingRegistrationStore = {
   async save(data: {
     email: string;
     fullName?: string | null;
+    restaurantName?: string | null;
     phone?: string | null;
     passwordHash: string;
   }): Promise<StoredPendingRegistration> {
     const normalized = data.email.toLowerCase().trim();
     const cleanPhone = data.phone?.trim() || null;
+    const cleanRestName = data.restaurantName?.trim() || null;
     const now = new Date();
 
     if (isPrismaAvailable()) {
@@ -779,6 +857,7 @@ export const pendingRegistrationStore = {
           attempts: { increment: 1 },
         };
         if (data.fullName) updateData["fullName"] = data.fullName;
+        if (cleanRestName) updateData["restaurantName"] = cleanRestName;
         if (cleanPhone) updateData["phone"] = cleanPhone;
 
         const p = await prisma.pendingRegistration.upsert({
@@ -786,6 +865,7 @@ export const pendingRegistrationStore = {
           create: {
             email: normalized,
             fullName: data.fullName || null,
+            restaurantName: cleanRestName,
             phone: cleanPhone,
             passwordHash: data.passwordHash,
             lastOtpSent: now,
@@ -803,6 +883,7 @@ export const pendingRegistrationStore = {
       id: existing ? existing.id : `pnd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       email: normalized,
       fullName: data.fullName !== undefined ? data.fullName : existing?.fullName || null,
+      restaurantName: cleanRestName !== null ? cleanRestName : existing?.restaurantName || null,
       phone: cleanPhone !== null ? cleanPhone : existing?.phone || null,
       passwordHash: data.passwordHash,
       attempts: existing ? existing.attempts + 1 : 1,

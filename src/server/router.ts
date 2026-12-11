@@ -382,10 +382,15 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         );
       }
 
-      const res = await handleGoogleAuth({ googleUser, clientIp });
-      const cookieHeaders: Record<string, string> = res.data?.token
-        ? { "Set-Cookie": buildSessionCookieHeader(res.data.token, request) }
-        : {};
+      const res = await handleGoogleAuth({
+        googleUser,
+        clientIp,
+        userAgent: request.headers.get("user-agent") || undefined,
+      });
+      const cookieHeaders: Record<string, string> =
+        res.data?.token && !res.data?.needsPhone
+          ? { "Set-Cookie": buildSessionCookieHeader(res.data.token, request) }
+          : {};
 
       return json(res, res.status, cookieHeaders);
     }
@@ -446,7 +451,11 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         });
       }
 
-      const res = await handleGoogleAuth({ googleUser, clientIp });
+      const res = await handleGoogleAuth({
+        googleUser,
+        clientIp,
+        userAgent: request.headers.get("user-agent") || undefined,
+      });
       if (!res.success || !res.data?.token) {
         return new Response(null, {
           status: 302,
@@ -457,14 +466,18 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
       }
 
       const targetPath = safeState || (res.data.user?.role === "SUPER_ADMIN" ? "/admin" : "/dashboard");
+      const extraFlags = res.data.needsPhone ? "&is_new=1&needs_phone=1" : "";
+      const responseHeaders: Record<string, string> = {
+        Location: `/auth?google_token=${encodeURIComponent(res.data.token)}&redirect=${encodeURIComponent(
+          targetPath
+        )}${extraFlags}`,
+      };
+      if (!res.data.needsPhone) {
+        responseHeaders["Set-Cookie"] = buildSessionCookieHeader(res.data.token, request);
+      }
       return new Response(null, {
         status: 302,
-        headers: {
-          Location: `/auth?google_token=${encodeURIComponent(
-            res.data.token
-          )}&redirect=${encodeURIComponent(targetPath)}`,
-          "Set-Cookie": buildSessionCookieHeader(res.data.token, request),
-        },
+        headers: responseHeaders,
       });
     }
 
@@ -478,6 +491,7 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         email: body.email,
         password: body.password,
         fullName: body.fullName,
+        restaurantName: body.restaurantName,
         phone: body.phone,
         clientIp,
       });
@@ -570,8 +584,13 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         email: targetEmail,
         phone: body.phone,
         otp: body.otp,
+        restaurantName: body.restaurantName,
       });
-      return json(res, res.status);
+      const cookieHeaders: Record<string, string> =
+        res.success && res.data?.token
+          ? { "Set-Cookie": buildSessionCookieHeader(res.data.token, request) }
+          : {};
+      return json(res, res.status, cookieHeaders);
     }
 
     // --------------------------------------------------------------------------
@@ -585,6 +604,7 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         email: body.email,
         password: body.password,
         clientIp,
+        userAgent: request.headers.get("user-agent") || undefined,
       });
       return json(res, res.status);
     }
@@ -678,6 +698,7 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         logoUrl: body.logoUrl,
         coverUrl: body.coverUrl,
         address: body.address,
+        directionsUrl: body.directionsUrl,
         description: body.description,
         hours: body.hours,
       });
@@ -925,9 +946,12 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
           id: user.id,
           email: user.email,
           fullName: user.fullName,
+          restaurantName: user.restaurantName ?? null,
           phone: user.phone,
           role: user.role,
           isVerified: user.isVerified,
+          loginCount: user.loginCount ?? 0,
+          lastLoginAt: user.lastLoginAt ?? null,
         },
       });
     }
@@ -1846,31 +1870,128 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
             email: true,
             role: true,
             fullName: true,
+            restaurantName: true,
             phone: true,
             isVerified: true,
             isBanned: true,
             banReason: true,
+            loginCount: true,
+            lastLoginAt: true,
+            lastLoginMethod: true,
             createdAt: true,
             restaurants: {
               where: { deletedAt: null },
-              select: { id: true, name: true, slug: true, isActive: true },
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+                isActive: true,
+                planSlug: true,
+                directionsUrl: true,
+                _count: {
+                  select: {
+                    menuItems: true,
+                    categories: true,
+                    qrScans: true,
+                  },
+                },
+              },
               take: 1,
             },
           },
         });
         return json({
           success: true,
-          users: users.map((u) => ({
-            id: u.id,
-            email: u.email,
-            role: u.role,
-            fullName: u.fullName,
-            phone: u.phone,
-            isVerified: u.isVerified,
-            isBanned: u.isBanned ?? false,
-            banReason: u.banReason ?? null,
-            createdAt: u.createdAt,
-            restaurant: u.restaurants[0] || null,
+          users: users.map((u) => {
+            const rest = u.restaurants[0] || null;
+            return {
+              id: u.id,
+              email: u.email,
+              role: u.role,
+              fullName: u.fullName,
+              restaurantName: u.restaurantName ?? null,
+              phone: u.phone,
+              isVerified: u.isVerified,
+              isBanned: u.isBanned ?? false,
+              banReason: u.banReason ?? null,
+              loginCount: u.loginCount ?? 0,
+              lastLoginAt: u.lastLoginAt ?? null,
+              lastLoginMethod: u.lastLoginMethod ?? null,
+              createdAt: u.createdAt,
+              restaurant: rest
+                ? {
+                    id: rest.id,
+                    name: rest.name,
+                    slug: rest.slug,
+                    isActive: rest.isActive,
+                    planSlug: rest.planSlug,
+                    directionsUrl: rest.directionsUrl,
+                    dishCount: rest._count.menuItems,
+                    categoryCount: rest._count.categories,
+                    qrScans: rest._count.qrScans,
+                  }
+                : null,
+            };
+          }),
+        });
+      }
+
+      // GET /api/admin/login-logs (Full platform login audit trail)
+      if (pathname === "/api/admin/login-logs" && request.method === "GET") {
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+
+        const [logs, todayLogsCount, totalLoginsCount, activeTodayUsers] = await Promise.all([
+          prisma.loginLog.findMany({
+            orderBy: { createdAt: "desc" },
+            take: 150,
+            include: {
+              user: {
+                select: {
+                  fullName: true,
+                  phone: true,
+                  role: true,
+                  loginCount: true,
+                  restaurants: {
+                    where: { deletedAt: null },
+                    select: { name: true, slug: true, _count: { select: { menuItems: true } } },
+                    take: 1,
+                  },
+                },
+              },
+            },
+          }),
+          prisma.loginLog.count({ where: { createdAt: { gte: startOfToday } } }),
+          prisma.loginLog.count(),
+          prisma.loginLog.findMany({
+            where: { createdAt: { gte: startOfToday } },
+            select: { userId: true },
+            distinct: ["userId"],
+          }),
+        ]);
+
+        return json({
+          success: true,
+          summary: {
+            todayLogins: todayLogsCount,
+            totalLogins: totalLoginsCount,
+            uniqueActiveToday: activeTodayUsers.length,
+          },
+          logs: logs.map((l) => ({
+            id: l.id,
+            userId: l.userId,
+            email: l.email,
+            method: l.method,
+            ipAddress: l.ipAddress,
+            userAgent: l.userAgent,
+            createdAt: l.createdAt,
+            userName: l.user?.fullName || l.email.split("@")[0],
+            phone: l.user?.phone || null,
+            role: l.user?.role || "RESTAURANT_OWNER",
+            loginCount: l.user?.loginCount || 1,
+            restaurantName: l.user?.restaurants?.[0]?.name || null,
+            restaurantSlug: l.user?.restaurants?.[0]?.slug || null,
+            dishCount: l.user?.restaurants?.[0]?._count?.menuItems ?? 0,
           })),
         });
       }

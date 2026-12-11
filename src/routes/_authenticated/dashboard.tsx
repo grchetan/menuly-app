@@ -168,6 +168,7 @@ function Dashboard() {
     name: "",
     slug: "",
     address: "",
+    directionsUrl: "",
     phone: "",
     whatsapp: "",
     hours: "",
@@ -191,6 +192,7 @@ function Dashboard() {
         name: r.name || "",
         slug: r.slug || "",
         address: r.address ?? "",
+        directionsUrl: r.directions_url ?? "",
         phone: r.phone ?? "",
         whatsapp: r.whatsapp ?? "",
         hours: r.hours ?? "",
@@ -365,6 +367,7 @@ function Dashboard() {
         name: form.name.trim(),
         slug,
         address: form.address || null,
+        directionsUrl: form.directionsUrl.trim() || null,
         phone: form.phone || null,
         whatsapp: form.whatsapp || null,
         hours: form.hours || null,
@@ -538,9 +541,9 @@ function Dashboard() {
             {
               label: "Add dishes & categories",
               done: total > 0,
-              hint: total > 0 ? `${total} dishes published` : "Scan a paper menu with AI or use 1-Click Starter Packs",
+              hint: total > 0 ? `${total} dishes published` : "Add your real dishes with photos or scan a paper menu with AI",
               to: "/my-menu" as const,
-              cta: total > 0 ? "Edit Menu" : "Setup Menu",
+              cta: total > 0 ? "Edit Menu" : "Add Dishes",
             },
             {
               label: "WhatsApp / Call order contact",
@@ -987,6 +990,34 @@ function Dashboard() {
                     placeholder="12, MG Road, Indiranagar, Bengaluru"
                     className="h-11 px-4 text-sm font-medium rounded-xl border-border bg-card/60 focus:bg-card focus:ring-2 focus:ring-primary/20"
                   />
+                </div>
+
+                <div className="space-y-2 sm:col-span-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
+                      Google Maps Directions Link
+                    </Label>
+                    {form.directionsUrl.trim() && (
+                      <a
+                        href={form.directionsUrl.trim()}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1"
+                      >
+                        Test Map <ExternalLink className="size-3" />
+                      </a>
+                    )}
+                  </div>
+                  <Input
+                    type="url"
+                    value={form.directionsUrl}
+                    onChange={set("directionsUrl")}
+                    placeholder="https://maps.app.goo.gl/... or Google Maps link"
+                    className="h-11 px-4 text-sm font-medium rounded-xl border-border bg-card/60 focus:bg-card focus:ring-2 focus:ring-primary/20"
+                  />
+                  <p className="text-[10px] text-muted-foreground">
+                    Customers see a direct GPS &ldquo;Directions&rdquo; button on your live cafe menu.
+                  </p>
                 </div>
 
                 <div className="space-y-2 sm:col-span-2">

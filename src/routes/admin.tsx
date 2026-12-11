@@ -166,12 +166,35 @@ export type AdminUser = {
   phone: string;
   restaurantName: string;
   restaurantSlug: string;
+  dishCount: number;
+  categoryCount: number;
+  qrScans: number;
   plan: "starter" | "pro" | "enterprise";
   role: "super_admin" | "owner";
   status: "active" | "suspended";
   isBanned?: boolean;
   banReason?: string | null;
+  loginCount: number;
+  lastLoginAt: string | null;
+  lastLoginMethod: string | null;
   joinedDate: string;
+};
+
+export type AdminLoginLog = {
+  id: string;
+  userId: string;
+  email: string;
+  method: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  createdAt: string;
+  userName: string;
+  phone: string | null;
+  role: string;
+  loginCount: number;
+  restaurantName: string | null;
+  restaurantSlug: string | null;
+  dishCount: number;
 };
 
 export type TrashItem = {
@@ -501,8 +524,16 @@ function AdminPage() {
   const [ticketFilter, setTicketFilter] = useState<"all" | "open" | "in_progress" | "resolved">("all");
   const [feedbackRatingFilter, setFeedbackRatingFilter] = useState<"all" | "5" | "4" | "3" | "1-2">("all");
   const [feedbackTopicFilter, setFeedbackTopicFilter] = useState<string>("all");
-  const [userRoleFilter, setUserRoleFilter] = useState<"all" | "owner" | "super_admin" | "pending">("all");
+  const [userRoleFilter, setUserRoleFilter] = useState<
+    "all" | "owner" | "super_admin" | "empty_menu" | "no_phone" | "pending" | "login_logs"
+  >("all");
   const [pendingSignups, setPendingSignups] = useState<PendingSignup[]>([]);
+  const [loginLogs, setLoginLogs] = useState<AdminLoginLog[]>([]);
+  const [loginSummary, setLoginSummary] = useState<{
+    todayLogins: number;
+    totalLogins: number;
+    uniqueActiveToday: number;
+  }>({ todayLogins: 0, totalLogins: 0, uniqueActiveToday: 0 });
 
   // Executive & Meta Ads Analytics State
   const [analyticsPeriod, setAnalyticsPeriod] = useState<"today" | "7d" | "30d" | "all">("7d");
@@ -726,8 +757,13 @@ function AdminPage() {
       })
         .then((res) => res.json())
         .catch(() => ({ success: false })),
+      fetch("/api/admin/login-logs", {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((res) => res.json())
+        .catch(() => ({ success: false })),
     ])
-      .then(([userData, restData, ticketData, settingsData, feedbackData, analyticsDataRes, presetsData, pendingData, trashData, shopProductsData, shopOrdersData, shopPaymentsData]) => {
+      .then(([userData, restData, ticketData, settingsData, feedbackData, analyticsDataRes, presetsData, pendingData, trashData, shopProductsData, shopOrdersData, shopPaymentsData, loginLogsData]) => {
         // Auto-detect expired token or authorization error
         const isAuthError =
           Boolean(userData?.error && (userData.error.includes("Unauthorized") || userData.error.includes("Forbidden") || userData.error.includes("token"))) ||
@@ -753,6 +789,10 @@ function AdminPage() {
         if (shopPaymentsData?.success && Array.isArray(shopPaymentsData.payments)) {
           setShopPayments(shopPaymentsData.payments);
         }
+        if (loginLogsData?.success) {
+          if (Array.isArray(loginLogsData.logs)) setLoginLogs(loginLogsData.logs);
+          if (loginLogsData.summary) setLoginSummary(loginLogsData.summary);
+        }
         if (pendingData?.success && Array.isArray(pendingData.pending)) {
           setPendingSignups(pendingData.pending);
         }
@@ -771,13 +811,19 @@ function AdminPage() {
             restaurantName:
               u.role === "SUPER_ADMIN"
                 ? "Platform Administration"
-                : u.restaurant?.name || "No Restaurant Set",
+                : u.restaurant?.name || u.restaurantName || "No Restaurant Set",
             restaurantSlug: u.role === "SUPER_ADMIN" ? "" : u.restaurant?.slug || "",
-            plan: "starter",
+            dishCount: u.restaurant?.dishCount ?? 0,
+            categoryCount: u.restaurant?.categoryCount ?? 0,
+            qrScans: u.restaurant?.qrScans ?? 0,
+            plan: (u.restaurant?.planSlug as AdminUser["plan"]) || "starter",
             role: u.role === "SUPER_ADMIN" ? "super_admin" : "owner",
             status: u.isBanned ? "suspended" : "active",
             isBanned: Boolean(u.isBanned),
             banReason: u.banReason || null,
+            loginCount: u.loginCount ?? 0,
+            lastLoginAt: u.lastLoginAt ?? null,
+            lastLoginMethod: u.lastLoginMethod ?? null,
             joinedDate: new Date(u.createdAt).toLocaleDateString("en-IN", {
               day: "numeric",
               month: "short",
@@ -1288,13 +1334,19 @@ function AdminPage() {
                 email: u.email,
                 phone: u.phone || "",
                 restaurantName:
-                  u.role === "SUPER_ADMIN" ? "Platform Administration" : u.restaurant?.name || "No Restaurant Set",
+                  u.role === "SUPER_ADMIN" ? "Platform Administration" : u.restaurant?.name || u.restaurantName || "No Restaurant Set",
                 restaurantSlug: u.role === "SUPER_ADMIN" ? "" : u.restaurant?.slug || "",
-                plan: "starter",
+                dishCount: u.restaurant?.dishCount ?? 0,
+                categoryCount: u.restaurant?.categoryCount ?? 0,
+                qrScans: u.restaurant?.qrScans ?? 0,
+                plan: (u.restaurant?.planSlug as AdminUser["plan"]) || "starter",
                 role: u.role === "SUPER_ADMIN" ? "super_admin" : "owner",
                 status: u.isBanned ? "suspended" : "active",
                 isBanned: Boolean(u.isBanned),
                 banReason: u.banReason || null,
+                loginCount: u.loginCount ?? 0,
+                lastLoginAt: u.lastLoginAt ?? null,
+                lastLoginMethod: u.lastLoginMethod ?? null,
                 joinedDate: new Date(u.createdAt).toLocaleDateString("en-IN", {
                   day: "numeric",
                   month: "short",
@@ -3574,9 +3626,9 @@ function AdminPage() {
                 </p>
               </div>
 
-              {/* Role Filter */}
+              {/* Role & Engagement Filters */}
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                {(["all", "owner", "super_admin", "pending"] as const).map((r) => (
+                {(["all", "owner", "empty_menu", "no_phone", "super_admin", "pending", "login_logs"] as const).map((r) => (
                   <button
                     key={r}
                     onClick={() => setUserRoleFilter(r)}
@@ -3591,8 +3643,20 @@ function AdminPage() {
                       `All Users (${users.length})`
                     ) : r === "owner" ? (
                       `Owners (${users.filter((u) => u.role === "owner").length})`
+                    ) : r === "empty_menu" ? (
+                      <span className="flex items-center gap-1.5">
+                        <span className="size-1.5 rounded-full bg-rose-500" />
+                        Empty Menus ({users.filter((u) => u.role === "owner" && u.dishCount === 0).length})
+                      </span>
+                    ) : r === "no_phone" ? (
+                      `No Phone (${users.filter((u) => !u.phone).length})`
                     ) : r === "super_admin" ? (
                       `Super Admins (${users.filter((u) => u.role === "super_admin").length})`
+                    ) : r === "login_logs" ? (
+                      <span className="flex items-center gap-1.5">
+                        <Activity className="size-3.5" />
+                        Login History ({loginLogs.length})
+                      </span>
                     ) : (
                       <span className="flex items-center gap-1.5">
                         <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
@@ -3604,9 +3668,149 @@ function AdminPage() {
               </div>
             </div>
 
-            {/* Users Table */}
+            {/* Users / Pending / Login Audit Table */}
             <div className="overflow-hidden rounded-2xl border bg-card shadow-soft">
-              {userRoleFilter === "pending" ? (
+              {userRoleFilter === "login_logs" ? (
+                <div className="space-y-0">
+                  <div className="grid grid-cols-3 gap-3 border-b bg-muted/30 p-4 text-xs">
+                    <div className="rounded-xl border bg-card p-3">
+                      <p className="text-[11px] font-bold uppercase text-muted-foreground">Logins Today</p>
+                      <p className="mt-1 font-display text-xl font-extrabold text-foreground">
+                        {loginSummary.todayLogins}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border bg-card p-3">
+                      <p className="text-[11px] font-bold uppercase text-muted-foreground">Unique Users Today</p>
+                      <p className="mt-1 font-display text-xl font-extrabold text-primary">
+                        {loginSummary.uniqueActiveToday}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border bg-card p-3">
+                      <p className="text-[11px] font-bold uppercase text-muted-foreground">Recorded Logins Total</p>
+                      <p className="mt-1 font-display text-xl font-extrabold text-foreground">
+                        {loginSummary.totalLogins}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[700px] text-left text-sm">
+                      <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
+                        <tr>
+                          <th className="px-5 py-3">User &amp; Contact</th>
+                          <th className="px-5 py-3">Restaurant &amp; Dishes</th>
+                          <th className="px-5 py-3">Method</th>
+                          <th className="px-5 py-3">Total Logins</th>
+                          <th className="px-5 py-3">Date &amp; Time</th>
+                          <th className="px-5 py-3 text-right">Reach Out</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {loginLogs.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-5 py-14 text-center text-muted-foreground">
+                              <Activity className="size-8 mx-auto mb-2 text-muted-foreground/40" />
+                              <p className="font-bold text-foreground text-sm">No login events recorded yet</p>
+                              <p className="text-xs text-muted-foreground mt-1">
+                                Every new sign-in across Google, Email/Password, and OTP will appear here in real time.
+                              </p>
+                            </td>
+                          </tr>
+                        ) : (
+                          loginLogs.map((log) => (
+                            <tr key={log.id} className="hover:bg-muted/20 transition-colors">
+                              <td className="px-5 py-3.5">
+                                <div className="font-bold text-foreground text-xs">{log.userName}</div>
+                                <div className="text-[11px] text-muted-foreground">{log.email}</div>
+                                {log.phone && (
+                                  <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                                    {log.phone}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-5 py-3.5">
+                                {log.restaurantSlug ? (
+                                  <a
+                                    href={`/menu/${log.restaurantSlug}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="font-semibold text-xs text-foreground hover:underline inline-flex items-center gap-1"
+                                  >
+                                    {log.restaurantName || "Restaurant"} <ExternalLink className="size-3" />
+                                  </a>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">{log.restaurantName || "—"}</span>
+                                )}
+                                <div className="mt-0.5">
+                                  <span
+                                    className={cn(
+                                      "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                                      log.dishCount === 0
+                                        ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                                        : "bg-veg/10 text-veg"
+                                    )}
+                                  >
+                                    {log.dishCount} dishes
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-5 py-3.5">
+                                <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground">
+                                  {log.method.replace("_", " ")}
+                                </span>
+                              </td>
+                              <td className="px-5 py-3.5 text-xs font-bold text-foreground">
+                                {log.loginCount}x
+                              </td>
+                              <td className="px-5 py-3.5 text-xs text-muted-foreground">
+                                <div>
+                                  {new Date(log.createdAt).toLocaleString("en-IN", {
+                                    day: "numeric",
+                                    month: "short",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}
+                                </div>
+                                {log.ipAddress && log.ipAddress !== "unknown" && (
+                                  <div className="text-[10px] font-mono opacity-75">IP: {log.ipAddress}</div>
+                                )}
+                              </td>
+                              <td className="px-5 py-3.5 text-right">
+                                <div className="flex items-center justify-end gap-1.5">
+                                  {log.phone ? (
+                                    <a
+                                      href={`https://wa.me/${log.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
+                                        log.dishCount === 0
+                                          ? `Namaste ${log.userName}! Main Menuly team se hu — aapne account banaya par abhi menu add nahi kiya. Kya menu ya QR setup karne me koi help chahiye?`
+                                          : `Hello ${log.userName}, this is Menuly Support. How is your digital menu experience going?`
+                                      )}`}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-veg/15 px-2.5 text-[11px] font-bold text-veg hover:bg-veg hover:text-white transition-colors"
+                                    >
+                                      <MessageCircle className="size-3" /> Ask Help
+                                    </a>
+                                  ) : (
+                                    <a
+                                      href={`mailto:${log.email}?subject=${encodeURIComponent(
+                                        "Need help setting up your Menuly QR Menu?"
+                                      )}&body=${encodeURIComponent(
+                                        `Hi ${log.userName},\n\nWe noticed you signed up on Menuly! Let us know if you need any help adding dishes, setting your cafe name, or generating your QR stand.\n\nWarm regards,\nMenuly Team`
+                                      )}`}
+                                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary/10 px-2.5 text-[11px] font-bold text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
+                                    >
+                                      <Mail className="size-3" /> Email Help
+                                    </a>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : userRoleFilter === "pending" ? (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[620px] text-left text-sm">
                     <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
@@ -3708,11 +3912,12 @@ function AdminPage() {
                 </div>
               ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[620px] text-left text-sm">
+                <table className="w-full min-w-[780px] text-left text-sm">
                   <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
                     <tr>
-                      <th className="px-5 py-3">User & Contact</th>
-                      <th className="px-5 py-3">Linked Restaurant</th>
+                      <th className="px-5 py-3">User &amp; Contact</th>
+                      <th className="px-5 py-3">Linked Restaurant &amp; Menu</th>
+                      <th className="px-5 py-3">Login Record</th>
                       <th className="px-5 py-3">Plan</th>
                       <th className="px-5 py-3">Role</th>
                       <th className="px-5 py-3">Status</th>
@@ -3720,24 +3925,35 @@ function AdminPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/60">
-                    {users.filter((u) => userRoleFilter === "all" || u.role === userRoleFilter).length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="px-5 py-14 text-center text-muted-foreground">
-                          <Users className="size-8 mx-auto mb-2 text-muted-foreground/40" />
-                          <p className="font-bold text-foreground text-sm">No users found</p>
-                          <p className="text-xs text-muted-foreground mt-1">
-                            Registered platform users will be listed here.
-                          </p>
-                        </td>
-                      </tr>
-                    ) : (
-                      users
-                        .filter((u) => userRoleFilter === "all" || u.role === userRoleFilter)
-                        .map((u) => (
+                    {(() => {
+                      const visibleUsers = users.filter((u) => {
+                        if (userRoleFilter === "all") return true;
+                        if (userRoleFilter === "owner") return u.role === "owner";
+                        if (userRoleFilter === "super_admin") return u.role === "super_admin";
+                        if (userRoleFilter === "empty_menu") return u.role === "owner" && u.dishCount === 0;
+                        if (userRoleFilter === "no_phone") return !u.phone;
+                        return true;
+                      });
+
+                      if (visibleUsers.length === 0) {
+                        return (
+                          <tr>
+                            <td colSpan={7} className="px-5 py-14 text-center text-muted-foreground">
+                              <Users className="size-8 mx-auto mb-2 text-muted-foreground/40" />
+                              <p className="font-bold text-foreground text-sm">No users found</p>
+                              <p className="text-xs text-muted-foreground mt-1">
+                                Registered platform users matching this filter will be listed here.
+                              </p>
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      return visibleUsers.map((u) => (
                         <tr key={u.id} className="hover:bg-muted/20 transition-colors">
                           <td className="px-5 py-4">
                             <div className="flex items-center gap-3">
-                              <div className="size-9 rounded-xl bg-primary/10 text-primary font-bold text-sm flex items-center justify-center">
+                              <div className="size-9 rounded-xl bg-primary/10 text-primary font-bold text-sm flex items-center justify-center shrink-0">
                                 {u.name.slice(0, 2).toUpperCase()}
                               </div>
                               <div>
@@ -3748,7 +3964,7 @@ function AdminPage() {
                                   {u.phone ? (
                                     <span className="text-foreground font-semibold">{u.phone}</span>
                                   ) : (
-                                    <span className="italic text-muted-foreground">No phone linked</span>
+                                    <span className="italic text-amber-600 dark:text-amber-400">No phone linked</span>
                                   )}
                                 </div>
                               </div>
@@ -3768,10 +3984,54 @@ function AdminPage() {
                                   <ExternalLink className="size-3 text-muted-foreground" />
                                 </a>
                                 <div className="text-[11px] font-mono text-muted-foreground">/menu/{u.restaurantSlug}</div>
+                                {u.role !== "super_admin" && (
+                                  <div className="mt-1 flex items-center gap-1.5">
+                                    <span
+                                      className={cn(
+                                        "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                                        u.dishCount === 0
+                                          ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
+                                          : "bg-veg/10 text-veg"
+                                      )}
+                                    >
+                                      {u.dishCount === 0 ? "0 dishes — No Menu" : `${u.dishCount} dishes • ${u.qrScans} scans`}
+                                    </span>
+                                  </div>
+                                )}
                               </>
                             ) : (
                               <div className="font-medium text-muted-foreground text-xs">{u.restaurantName}</div>
                             )}
+                          </td>
+
+                          <td className="px-5 py-4 text-xs">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={cn(
+                                  "rounded-full px-2 py-0.5 text-[10px] font-extrabold",
+                                  u.loginCount > 0
+                                    ? "bg-primary/10 text-primary"
+                                    : "bg-muted text-muted-foreground"
+                                )}
+                              >
+                                {u.loginCount} {u.loginCount === 1 ? "login" : "logins"}
+                              </span>
+                              {u.lastLoginMethod && (
+                                <span className="text-[10px] font-semibold uppercase text-muted-foreground">
+                                  {u.lastLoginMethod.replace("_", " ")}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-1 text-[11px] text-muted-foreground">
+                              {u.lastLoginAt
+                                ? `Last: ${new Date(u.lastLoginAt).toLocaleString("en-IN", {
+                                    day: "numeric",
+                                    month: "short",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}`
+                                : `Joined: ${u.joinedDate}`}
+                            </div>
                           </td>
 
                           <td className="px-5 py-4">
@@ -3825,18 +4085,36 @@ function AdminPage() {
 
                           <td className="px-5 py-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              {/* Direct WhatsApp Contact */}
-                              {u.phone && (
+                              {/* Smart WhatsApp / Email Follow-up */}
+                              {u.phone ? (
                                 <a
-                                  href={`https://wa.me/${u.phone.replace(/[^0-9]/g, "")}?text=Hello%20${encodeURIComponent(
-                                    u.name
-                                  )},%20this%20is%20Menuly%20Executive%20Support:`}
+                                  href={`https://wa.me/${u.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
+                                    u.dishCount === 0
+                                      ? `Namaste ${u.name}! Main Menuly Admin team se hu. Aapne account banaya hai par abhi tak menu add nahi kiya — kya aapko menu ya QR banane me koi dikkat aa rhi hai?`
+                                      : `Hello ${u.name}, this is Menuly Executive Support:`
+                                  )}`}
                                   target="_blank"
                                   rel="noreferrer"
                                   className="inline-flex size-7 items-center justify-center rounded-lg bg-veg/10 text-veg hover:bg-veg hover:text-white transition-colors"
-                                  title="Chat on WhatsApp"
+                                  title={u.dishCount === 0 ? "Ask on WhatsApp about empty menu setup" : "Chat on WhatsApp"}
                                 >
                                   <MessageCircle className="size-3.5" />
+                                </a>
+                              ) : (
+                                <a
+                                  href={`mailto:${u.email}?subject=${encodeURIComponent(
+                                    u.dishCount === 0
+                                      ? "Need help creating your restaurant menu on Menuly?"
+                                      : "Menuly Account & WhatsApp Setup Support"
+                                  )}&body=${encodeURIComponent(
+                                    `Hi ${u.name},\n\nWe noticed your Menuly account doesn't have a WhatsApp number${
+                                      u.dishCount === 0 ? " or dishes added yet" : ""
+                                    }. Reply to this email or WhatsApp us so we can set up your QR menu in 2 minutes!\n\nRegards,\nMenuly Support Team`
+                                  )}`}
+                                  className="inline-flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
+                                  title="Ask on Email about menu / phone setup"
+                                >
+                                  <Mail className="size-3.5" />
                                 </a>
                               )}
 
@@ -3932,7 +4210,8 @@ function AdminPage() {
                             </div>
                           </td>
                         </tr>
-                      )))}
+                      ));
+                    })()}
                   </tbody>
                 </table>
               </div>

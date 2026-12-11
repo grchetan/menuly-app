@@ -32,6 +32,7 @@ export interface GoogleAuthResult {
     token?: string;
     refreshToken?: string;
     isNewUser?: boolean;
+    needsPhone?: boolean;
   };
 }
 
@@ -43,9 +44,11 @@ export function getGoogleAuthConfig() {
     process.env["GOOGLE_CLIENT_ID"] ||
     process.env["VITE_GOOGLE_CLIENT_ID"] ||
     "";
+  const clientSecret = process.env["GOOGLE_CLIENT_SECRET"] || "";
   return {
     configured: Boolean(clientId && clientId.trim()),
     clientId: clientId.trim() || null,
+    redirectReady: Boolean(clientId && clientId.trim() && clientSecret && clientSecret.trim()),
   };
 }
 
@@ -200,8 +203,9 @@ export async function exchangeGoogleAuthCode(params: {
 export async function handleGoogleAuth(params: {
   googleUser: GoogleUserPayload;
   clientIp?: string;
+  userAgent?: string | undefined;
 }): Promise<GoogleAuthResult> {
-  const { googleUser, clientIp = "global" } = params;
+  const { googleUser, clientIp = "global", userAgent } = params;
   const rawEmail = googleUser.email?.trim().toLowerCase();
 
   if (!rawEmail || !rawEmail.includes("@")) {
@@ -275,6 +279,14 @@ export async function handleGoogleAuth(params: {
     const token = signAccessToken(payload);
     const { token: refreshToken } = generateRefreshToken();
 
+    await userStore.recordLogin({
+      userId: user.id,
+      email: user.email,
+      method: "GOOGLE",
+      clientIp,
+      userAgent,
+    });
+
     return {
       success: true,
       status: 200,
@@ -290,6 +302,7 @@ export async function handleGoogleAuth(params: {
         token,
         refreshToken,
         isNewUser: false,
+        needsPhone: false,
       },
     };
   }
@@ -329,10 +342,18 @@ export async function handleGoogleAuth(params: {
   const token = signAccessToken(payload);
   const { token: refreshToken } = generateRefreshToken();
 
+  await userStore.recordLogin({
+    userId: newUser.id,
+    email: newUser.email,
+    method: "SIGNUP_GOOGLE",
+    clientIp,
+    userAgent,
+  });
+
   return {
     success: true,
     status: 201,
-    message: `Account created successfully with Google! Welcome to Menuly, ${fallbackName}.`,
+    message: `Account created with Google! Please link your WhatsApp number & cafe name.`,
     data: {
       user: {
         id: newUser.id,
@@ -344,6 +365,7 @@ export async function handleGoogleAuth(params: {
       token,
       refreshToken,
       isNewUser: true,
+      needsPhone: !newUser.phone,
     },
   };
 }

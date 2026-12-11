@@ -118,8 +118,16 @@ const DISH_PHOTO_KEYWORDS: Array<{ keywords: string[]; url: string }> = [
     url: "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?auto=format&fit=crop&w=600&q=80",
   },
   {
-    keywords: ["curry", "kofta", "malai kofta", "mix veg", "mushroom", "soya chaap"],
+    keywords: ["curry", "kofta", "malai kofta", "mix veg", "mushroom", "soya chaap", "thali", "combo meal", "sabzi"],
     url: "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?auto=format&fit=crop&w=600&q=80",
+  },
+  {
+    keywords: ["poha", "upma", "khichdi bowl", "breakfast"],
+    url: "https://images.unsplash.com/photo-1606491956689-2ea866880c84?auto=format&fit=crop&w=600&q=80",
+  },
+  {
+    keywords: ["shawarma", "kathi", "roll", "wrap", "falafel"],
+    url: "https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?auto=format&fit=crop&w=600&q=80",
   },
 
   // Non-Veg Specialities

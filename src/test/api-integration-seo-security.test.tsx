@@ -4,6 +4,9 @@ import serverHandler from "../server";
 import { handleApiRoute } from "../server/router";
 import { getSafeRedirectPath } from "../lib/safe-redirect";
 import { signAccessToken } from "../server/auth/security";
+import { handleGoogleAuth } from "../server/auth/google";
+import { signupUser, verifyUserOtp } from "../server/auth/service";
+import { userStore } from "../server/auth/store";
 import { createShopPaymentSession } from "../server/shop/service";
 import { createOrder } from "../server/orders/service";
 import { prisma } from "../server/db";
@@ -400,6 +403,76 @@ describe("Menuly Integration, Security, SEO & Responsive UI Suite", () => {
 
       fireEvent.click(vegButton);
       expect(screen.getAllByText("Murgh Makhani Classic").length).toBeGreaterThanOrEqual(1);
+    });
+
+    it("renders owner Google Maps Directions link inside MenuView hero banner", () => {
+      const menuWithDirections: FullMenu = {
+        ...INITIAL_DEMO_MENU,
+        restaurant: {
+          ...INITIAL_DEMO_MENU.restaurant,
+          directions_url: "https://maps.app.goo.gl/MenulyCafeLocation",
+        },
+      };
+
+      render(<MenuView menu={menuWithDirections} compact />);
+      const dirLink = screen.getByRole("link", { name: /directions/i });
+      expect(dirLink).toHaveAttribute("href", "https://maps.app.goo.gl/MenulyCafeLocation");
+    });
+  });
+
+  describe("4. Onboarding Flow: Google New vs Returning User, Cafe Name & Login Logs", () => {
+    it("enforces needsPhone for brand-new Google users and auto-logs in returning Google users immediately", async () => {
+      const uniqueEmail = `google-flow-${Date.now()}@menuly.test`;
+
+      // First visit: new user -> isNewUser: true, needsPhone: true, loginCount = 1
+      const firstAuth = await handleGoogleAuth({
+        googleUser: { email: uniqueEmail, fullName: "Cafe Owner", emailVerified: true },
+        clientIp: "127.0.0.1",
+      });
+      expect(firstAuth.success).toBe(true);
+      expect(firstAuth.data?.isNewUser).toBe(true);
+      expect(firstAuth.data?.needsPhone).toBe(true);
+
+      const userAfterFirst = await userStore.findByEmail(uniqueEmail);
+      expect(userAfterFirst?.loginCount).toBe(1);
+      expect(userAfterFirst?.lastLoginMethod).toBe("SIGNUP_GOOGLE");
+
+      // Second visit (even if clicked from Create Account): returning user -> isNewUser: false, needsPhone: false, loginCount = 2
+      const secondAuth = await handleGoogleAuth({
+        googleUser: { email: uniqueEmail, fullName: "Cafe Owner", emailVerified: true },
+        clientIp: "127.0.0.1",
+      });
+      expect(secondAuth.success).toBe(true);
+      expect(secondAuth.data?.isNewUser).toBe(false);
+      expect(secondAuth.data?.needsPhone).toBe(false);
+
+      const userAfterSecond = await userStore.findByEmail(uniqueEmail);
+      expect(userAfterSecond?.loginCount).toBe(2);
+      expect(userAfterSecond?.lastLoginMethod).toBe("GOOGLE");
+    });
+
+    it("preserves dedicated Cafe/Restaurant Name across signup and email OTP verification", async () => {
+      const cafeEmail = `cafe-brand-${Date.now()}@menuly.test`;
+      const signupRes = await signupUser({
+        email: cafeEmail,
+        password: "Password123!",
+        fullName: "Rohan Verma",
+        restaurantName: "Chai Sutta Corner",
+      });
+      expect(signupRes.success).toBe(true);
+      expect(signupRes.data?.devOtp).toBeDefined();
+
+      const verifyRes = await verifyUserOtp({
+        email: cafeEmail,
+        otp: signupRes.data!.devOtp!,
+        type: "SIGNUP",
+      });
+      expect(verifyRes.success).toBe(true);
+
+      const promoted = await userStore.findByEmail(cafeEmail);
+      expect(promoted?.fullName).toBe("Rohan Verma");
+      expect(promoted?.restaurantName).toBe("Chai Sutta Corner");
+      expect(promoted?.loginCount).toBe(1);
     });
   });
 });

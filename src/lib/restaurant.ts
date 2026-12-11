@@ -6,6 +6,7 @@ import { compressImage } from "./image-compress";
 
 export type Restaurant = Tables<"restaurants"> & {
   description?: string | null;
+  directions_url?: string | null;
   isPureVeg?: boolean;
   galleryPhotos?: string[];
   profileVisits?: number;
@@ -273,6 +274,7 @@ export async function updateRestaurantHelper(updates: {
   slug?: string;
   description?: string | null;
   address?: string | null;
+  directionsUrl?: string | null;
   phone?: string | null;
   whatsapp?: string | null;
   hours?: string | null;
@@ -292,6 +294,7 @@ export async function updateRestaurantHelper(updates: {
       ...(updates.slug ? { slug: updates.slug } : {}),
       ...(updates.description !== undefined ? { description: updates.description } : {}),
       ...(updates.address !== undefined ? { address: updates.address } : {}),
+      ...(updates.directionsUrl !== undefined ? { directions_url: updates.directionsUrl } : {}),
       ...(updates.phone !== undefined ? { phone: updates.phone } : {}),
       ...(updates.whatsapp !== undefined ? { whatsapp: updates.whatsapp } : {}),
       ...(updates.hours !== undefined ? { hours: updates.hours } : {}),
@@ -459,6 +462,7 @@ export async function addDishHelper(dish: {
   price: number;
   description?: string | null | undefined;
   image_url?: string | null | undefined;
+  is_veg?: boolean | undefined;
 }): Promise<MenuItem> {
   if (isDemoMode() && typeof window !== "undefined" && !localStorage.getItem("menuly_token")) {
     const cur = getLocalDemoMenu();
@@ -470,7 +474,7 @@ export async function addDishHelper(dish: {
       description: dish.description || "",
       price: dish.price,
       image_url: dish.image_url || null,
-      is_veg: true,
+      is_veg: dish.is_veg ?? true,
       available: true,
       position: cur.items.length,
       created_at: new Date().toISOString(),
@@ -489,6 +493,7 @@ export async function addDishHelper(dish: {
       price: dish.price,
       description: dish.description,
       imageUrl: dish.image_url,
+      isVeg: dish.is_veg ?? true,
     }),
   });
   const data = await res.json();

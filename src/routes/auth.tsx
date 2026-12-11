@@ -71,11 +71,15 @@ export const Route = createFileRoute("/auth")({
     google_token?: string | undefined;
     redirect?: string | undefined;
     error?: string | undefined;
+    is_new?: string | undefined;
+    needs_phone?: string | undefined;
   } => ({
     mode: s["mode"] === "signup" ? "signup" : undefined,
     google_token: typeof s["google_token"] === "string" ? s["google_token"] : undefined,
     redirect: typeof s["redirect"] === "string" ? s["redirect"] : undefined,
     error: typeof s["error"] === "string" ? s["error"] : undefined,
+    is_new: s["is_new"] === "1" ? "1" : undefined,
+    needs_phone: s["needs_phone"] === "1" ? "1" : undefined,
   }),
   head: () => ({
     meta: [
@@ -113,6 +117,8 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState("");
+  const [restaurantName, setRestaurantName] = useState("");
+  const [onboardingToken, setOnboardingToken] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [otp, setOtp] = useState("");
@@ -129,6 +135,7 @@ function AuthPage() {
 
   // Google One-Click Authentication States
   const [googleClientId, setGoogleClientId] = useState<string | null>(null);
+  const [googleRedirectReady, setGoogleRedirectReady] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   // 1. Session & Google Callback Auto-Detection on Mount (With Smooth Skeleton Loading)
@@ -147,6 +154,20 @@ function AuthPage() {
         .then((res) => res.json())
         .then((data) => {
           if (data?.user) {
+            // New Google user MUST complete mandatory WhatsApp number + Cafe Name onboarding
+            if (search.needs_phone === "1" && !data.user.phone) {
+              setOnboardingToken(gToken);
+              setEmail(data.user.email || "");
+              setFullName(data.user.fullName || "");
+              setRestaurantName(data.user.restaurantName || "");
+              setMode("phone_setup");
+              setCheckingSession(false);
+              window.history.replaceState({}, "", "/auth");
+              toast.info("Almost done! Enter your cafe name and link a WhatsApp mobile number.");
+              return;
+            }
+
+            // Returning / existing user (even if clicked from Create Account): immediate login
             saveAuthSession(gToken, data.user);
             toast.success("Welcome! Signed in with Google.");
             const destination =
@@ -184,7 +205,7 @@ function AuthPage() {
 
     setCheckingSession(false);
     return undefined;
-  }, [navigateToDestination, safeSearchRedirect, search.google_token]);
+  }, [navigateToDestination, safeSearchRedirect, search.error, search.google_token, search.needs_phone]);
 
   const handleGoogleCredentialResponse = useCallback(
     async (response: { credential?: string }) => {
@@ -199,6 +220,19 @@ function AuthPage() {
         const data = await res.json();
         if (!res.ok || !data.success) {
           throw new Error(data.error || "Google sign-in failed. Please try again.");
+        }
+
+        const needsPhoneOnboarding = Boolean(
+          data.data?.needsPhone || (data.data?.isNewUser && !data.data?.user?.phone)
+        );
+        if (needsPhoneOnboarding) {
+          setOnboardingToken(data.data.token);
+          setEmail(data.data.user.email || "");
+          setFullName(data.data.user.fullName || "");
+          setRestaurantName(data.data.user.restaurantName || "");
+          setMode("phone_setup");
+          toast.info("Google account verified! Link your cafe name & WhatsApp number to continue.");
+          return;
         }
 
         saveAuthSession(data.data.token, data.data.user);
@@ -225,6 +259,7 @@ function AuthPage() {
       .then((res) => res.json())
       .then((configRes) => {
         const clientId = configRes?.data?.clientId;
+        setGoogleRedirectReady(Boolean(configRes?.data?.redirectReady));
         if (clientId) {
           setGoogleClientId(clientId);
 
@@ -261,19 +296,30 @@ function AuthPage() {
       ? `/api/auth/google/redirect?redirect=${encodeURIComponent(safeSearchRedirect)}`
       : "/api/auth/google/redirect";
 
+    // Prefer reliable server-side OAuth2 Redirect flow whenever Client Secret is configured (works on all mobile/desktop browsers & incognito)
+    if (googleRedirectReady) {
+      setIsGoogleLoading(true);
+      window.location.href = googleRedirectUrl;
+      return;
+    }
+
     if (googleClientId) {
       if (typeof window !== "undefined" && (window as any).google?.accounts?.id) {
         setIsGoogleLoading(true);
         try {
           (window as any).google.accounts.id.prompt((notification: any) => {
-            if (notification.isNotDisplayed() || notification.isSkippedMoment()) {
+            if (
+              notification.isNotDisplayed() ||
+              notification.isSkippedMoment() ||
+              notification.isDismissedMoment()
+            ) {
               window.location.href = googleRedirectUrl;
             }
           });
         } catch {
           window.location.href = googleRedirectUrl;
         }
-        setTimeout(() => setIsGoogleLoading(false), 2500);
+        setTimeout(() => setIsGoogleLoading(false), 3000);
       } else {
         window.location.href = googleRedirectUrl;
       }
@@ -397,6 +443,11 @@ function AuthPage() {
   // 1. Submit Signup
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanRestName = restaurantName.trim();
+    if (cleanRestName.length < 2) {
+      toast.error("Please enter your Cafe or Restaurant Name (e.g. Spice Garden Cafe).");
+      return;
+    }
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes("@")) {
       toast.error("Please enter a valid email address.");
@@ -429,7 +480,8 @@ function AuthPage() {
         body: JSON.stringify({
           email: cleanEmail,
           password,
-          fullName,
+          fullName: fullName.trim() || undefined,
+          restaurantName: cleanRestName,
         }),
       });
       const data = await res.json();
@@ -536,8 +588,9 @@ function AuthPage() {
       }
 
       if (otpType === "SIGNUP") {
-        saveAuthSession(data.data.token, data.data.user);
-        toast.success("Email verified! Step 2: Link your WhatsApp mobile number.");
+        // Hold session token until mandatory WhatsApp linking finishes (cannot bypass Step 2)
+        setOnboardingToken(data.data.token);
+        toast.success("Email verified! Step 2: Verify your WhatsApp mobile number.");
         setOtp("");
         setDevOtp("");
         setMode("phone_setup");
@@ -553,19 +606,26 @@ function AuthPage() {
     }
   };
 
-  // 3b. Send WhatsApp Phone Verification Code (Step 2)
+  // 3b. Send WhatsApp Phone Verification Code (Step 2 — Mandatory)
   const handleSendPhoneOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanPhone = phone.trim().replace(/\D/g, "");
-    if (!cleanPhone || cleanPhone.length < 10) {
-      toast.error("Please enter a valid 10-digit mobile number.");
+    if (!restaurantName.trim() || restaurantName.trim().length < 2) {
+      toast.error("Please enter your Cafe or Restaurant Name.");
+      return;
+    }
+    const cleanPhone = phone.trim().replace(/\D/g, "").slice(-10);
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      toast.error("Please enter a valid 10-digit Indian WhatsApp mobile number starting with 6-9.");
       return;
     }
     setBusy(true);
     try {
       const res = await fetch("/api/auth/send-phone-otp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(onboardingToken ? { Authorization: `Bearer ${onboardingToken}` } : {}),
+        },
         body: JSON.stringify({ email, phone: cleanPhone }),
       });
       const data = await res.json();
@@ -598,8 +658,16 @@ function AuthPage() {
     try {
       const res = await fetch("/api/auth/verify-phone-otp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, phone, otp }),
+        headers: {
+          "Content-Type": "application/json",
+          ...(onboardingToken ? { Authorization: `Bearer ${onboardingToken}` } : {}),
+        },
+        body: JSON.stringify({
+          email,
+          phone,
+          otp,
+          restaurantName: restaurantName.trim() || undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -626,7 +694,10 @@ function AuthPage() {
     try {
       const res = await fetch("/api/auth/send-phone-otp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(onboardingToken ? { Authorization: `Bearer ${onboardingToken}` } : {}),
+        },
         body: JSON.stringify({ email, phone }),
       });
       const data = await res.json();
@@ -950,23 +1021,45 @@ function AuthPage() {
                   </div>
 
                   <form onSubmit={mode === "login" ? handleLogin : handleSignup} className="space-y-3.5">
-                    {/* Full Name for Signup */}
+                    {/* Separate Cafe/Restaurant Name & Owner Name for Signup */}
                     {mode === "signup" && (
-                      <div className="space-y-1 animate-auth-swap">
-                        <Label htmlFor="fullName" className="text-xs font-bold text-foreground">
-                          Restaurant or Owner Name
-                        </Label>
-                        <div className="relative">
-                          <Input
-                            id="fullName"
-                            type="text"
-                            required
-                            placeholder="e.g. Royal Kitchen or Chef Rajesh"
-                            value={fullName}
-                            onChange={(e) => setFullName(e.target.value)}
-                            className="pl-10 h-10 sm:h-11 rounded-xl text-sm"
-                          />
-                          <Store className="absolute left-3.5 top-2.5 sm:top-3 size-4 text-muted-foreground" />
+                      <div className="space-y-3 animate-auth-swap">
+                        <div className="space-y-1">
+                          <Label htmlFor="restaurantName" className="text-xs font-bold text-foreground">
+                            Cafe / Restaurant Name *
+                          </Label>
+                          <div className="relative">
+                            <Input
+                              id="restaurantName"
+                              type="text"
+                              required
+                              placeholder="e.g. Royal Spice Cafe or Sharma Dhaba"
+                              value={restaurantName}
+                              onChange={(e) => setRestaurantName(e.target.value)}
+                              className="pl-10 h-10 sm:h-11 rounded-xl text-sm"
+                            />
+                            <Store className="absolute left-3.5 top-2.5 sm:top-3 size-4 text-muted-foreground" />
+                          </div>
+                          <p className="text-[11px] text-muted-foreground">
+                            Enter your business/cafe name (shown to customers on your QR menu).
+                          </p>
+                        </div>
+
+                        <div className="space-y-1">
+                          <Label htmlFor="fullName" className="text-xs font-bold text-foreground">
+                            Owner Full Name
+                          </Label>
+                          <div className="relative">
+                            <Input
+                              id="fullName"
+                              type="text"
+                              placeholder="e.g. Rajesh Sharma"
+                              value={fullName}
+                              onChange={(e) => setFullName(e.target.value)}
+                              className="pl-10 h-10 sm:h-11 rounded-xl text-sm"
+                            />
+                            <User className="absolute left-3.5 top-2.5 sm:top-3 size-4 text-muted-foreground" />
+                          </div>
                         </div>
                       </div>
                     )}
@@ -1446,8 +1539,29 @@ function AuthPage() {
 
                 <form onSubmit={handleSendPhoneOtp} className="space-y-4">
                   <div className="space-y-1.5">
+                    <Label htmlFor="restNameSetupInput" className="text-xs font-bold text-foreground">
+                      Cafe / Restaurant Name *
+                    </Label>
+                    <div className="relative">
+                      <Input
+                        id="restNameSetupInput"
+                        type="text"
+                        required
+                        placeholder="e.g. Royal Spice Cafe or Sharma Dhaba"
+                        value={restaurantName}
+                        onChange={(e) => setRestaurantName(e.target.value)}
+                        className="pl-10 h-11 rounded-xl text-sm font-medium"
+                      />
+                      <Store className="absolute left-3.5 top-3.5 size-4 text-muted-foreground" />
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      This cafe or restaurant name appears at the top of your digital QR menu.
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
                     <Label htmlFor="phoneSetupInput" className="text-xs font-bold text-foreground">
-                      WhatsApp Mobile Number
+                      WhatsApp Mobile Number *
                     </Label>
                     <div className="relative flex rounded-xl border border-border/80 focus-within:ring-2 focus-within:ring-emerald-500/20 focus-within:border-emerald-500 overflow-hidden bg-background">
                       <div className="flex items-center gap-1.5 bg-muted/60 px-3 border-r border-border/60 text-xs font-bold text-foreground select-none shrink-0">
@@ -1467,15 +1581,15 @@ function AuthPage() {
                       />
                     </div>
                     <p className="text-[11px] text-muted-foreground">
-                      We will send a 6-digit WhatsApp OTP verification code to this number.
+                      Mandatory step: We will send a 6-digit WhatsApp verification OTP to activate your dashboard.
                     </p>
                   </div>
 
-                  <div className="space-y-2.5">
+                  <div className="space-y-2.5 pt-1">
                     <Button
                       type="submit"
                       size="lg"
-                      disabled={busy || !phone.trim() || phone.replace(/\D/g, "").length < 10}
+                      disabled={busy || restaurantName.trim().length < 2 || phone.replace(/\D/g, "").length < 10}
                       className="w-full h-11 rounded-xl font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-soft transition-all duration-200 cursor-pointer"
                     >
                       {busy ? (
@@ -1489,18 +1603,6 @@ function AuthPage() {
                         </span>
                       )}
                     </Button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        toast.info("WhatsApp setup skipped. You can link it anytime from Settings.");
-                        const targetDestination = safeSearchRedirect || "/dashboard";
-                        navigateToDestination(targetDestination);
-                      }}
-                      className="w-full py-2 text-center text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                    >
-                      Skip for now & go to Dashboard →
-                    </button>
                   </div>
                 </form>
               </div>

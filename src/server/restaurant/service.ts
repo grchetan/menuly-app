@@ -1,6 +1,7 @@
 import { prisma } from "../db";
 import { slugify } from "../../lib/config";
 import { STARTER_PRESETS, type PresetTemplate } from "../../lib/presets";
+import { getSmartDishImageUrl } from "../../lib/dish-images";
 import {
   sanitizeText,
   sanitizePrice,
@@ -15,6 +16,7 @@ export interface RestaurantPayload {
   phone?: string | null;
   whatsapp?: string | null;
   address?: string | null;
+  directionsUrl?: string | null;
   hours?: string | null;
   logoUrl?: string | null;
   coverUrl?: string | null;
@@ -67,7 +69,7 @@ export async function getOrCreateUserRestaurant(
     const [user, existingRestaurants] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
-        select: { id: true, deletedAt: true, isBanned: true, banReason: true },
+        select: { id: true, deletedAt: true, isBanned: true, banReason: true, restaurantName: true },
       }),
       prisma.restaurant.findMany({
         where: { ownerId: userId, deletedAt: null },
@@ -137,11 +139,21 @@ export async function getOrCreateUserRestaurant(
       if (doubleCheck) {
         restaurant = doubleCheck;
       } else {
-    // Generate unique slug
+    // Generate unique slug (prefer explicit Cafe/Restaurant Name from onboarding over personal name)
+    const explicitRestName = user.restaurantName?.trim() || "";
+    const defaultName =
+      role === "SUPER_ADMIN"
+        ? "Menuly HQ (Official Demo)"
+        : explicitRestName
+        ? explicitRestName
+        : userFullName
+        ? `${userFullName}'s Restaurant`
+        : "My Cafe & Restaurant";
+
     const cleanBase =
       role === "SUPER_ADMIN"
         ? "menuly-official"
-        : (slugify(userFullName || userEmail.split("@")[0] || "pureveg") || "pureveg");
+        : slugify(explicitRestName || userFullName || userEmail.split("@")[0] || "cafe") || "cafe";
     const randomSuffix = Math.random().toString(36).slice(2, 6);
     let finalSlug = `${cleanBase}-${randomSuffix}`;
 
@@ -150,11 +162,6 @@ export async function getOrCreateUserRestaurant(
     if (existing) {
       finalSlug = `${cleanBase}-${Date.now().toString(36).slice(-4)}`;
     }
-
-    const defaultName =
-      role === "SUPER_ADMIN"
-        ? "Menuly HQ (Official Demo)"
-        : (userFullName ? `${userFullName}'s Restaurant` : "My Restaurant");
 
     const createdRestaurant = await prisma.restaurant.create({
       data: {
@@ -172,86 +179,89 @@ export async function getOrCreateUserRestaurant(
     });
     restaurant = createdRestaurant;
 
-    // Auto-seed default starter pack for instant onboarding (so new users immediately see dishes & categories)
-    try {
-      const presets = await getEffectiveStarterPresets();
-      let defaultPresetKey = "dhaba";
+    // Auto-seed starter menu ONLY for SUPER_ADMIN official demo account.
+    // All new restaurant/cafe owners begin with an empty menu so they add real items & photos.
+    if (role === "SUPER_ADMIN") {
       try {
-        const pref = await prisma.platformSetting.findUnique({
-          where: { key: "default_starter_preset" },
-        });
-        if (pref && typeof pref.value === "string") {
-          defaultPresetKey = pref.value;
-        }
-      } catch {}
+        const presets = await getEffectiveStarterPresets();
+        let defaultPresetKey = "dhaba";
+        try {
+          const pref = await prisma.platformSetting.findUnique({
+            where: { key: "default_starter_preset" },
+          });
+          if (pref && typeof pref.value === "string") {
+            defaultPresetKey = pref.value;
+          }
+        } catch {}
 
-      const preset = presets.find((p) => p.id === defaultPresetKey) || presets[0] || STARTER_PRESETS[0];
+        const preset = presets.find((p) => p.id === defaultPresetKey) || presets[0] || STARTER_PRESETS[0];
 
-      if (preset && preset.categories?.length > 0) {
-        const restaurantId = createdRestaurant.id;
-        const createdCats = await Promise.all(
-          preset.categories.map((c, idx) =>
-            prisma.category.create({
-              data: {
+        if (preset && preset.categories?.length > 0) {
+          const restaurantId = createdRestaurant.id;
+          const createdCats = await Promise.all(
+            preset.categories.map((c, idx) =>
+              prisma.category.create({
+                data: {
+                  restaurantId,
+                  name: c.name,
+                  position: idx,
+                },
+              })
+            )
+          );
+
+          const allItems: Array<{
+            restaurantId: string;
+            categoryId: string;
+            name: string;
+            price: number;
+            description: string;
+            imageUrl: string | null;
+            isVeg: boolean;
+            available: boolean;
+            position: number;
+          }> = [];
+
+          for (let idx = 0; idx < preset.categories.length; idx++) {
+            const createdCat = createdCats[idx];
+            if (!createdCat) continue;
+            const itemsForCategory = preset.items.filter((item) => item.categoryIndex === idx);
+            itemsForCategory.forEach((it, itIdx) => {
+              allItems.push({
                 restaurantId,
-                name: c.name,
-                position: idx,
-              },
-            })
-          )
-        );
-
-        const allItems: Array<{
-          restaurantId: string;
-          categoryId: string;
-          name: string;
-          price: number;
-          description: string;
-          imageUrl: string | null;
-          isVeg: boolean;
-          available: boolean;
-          position: number;
-        }> = [];
-
-        for (let idx = 0; idx < preset.categories.length; idx++) {
-          const createdCat = createdCats[idx];
-          if (!createdCat) continue;
-          const itemsForCategory = preset.items.filter((item) => item.categoryIndex === idx);
-          itemsForCategory.forEach((it, itIdx) => {
-            allItems.push({
-              restaurantId,
-              categoryId: createdCat.id,
-              name: it.name,
-              price: it.price,
-              description: it.description,
-              imageUrl: it.image_url,
-              isVeg: true,
-              available: true,
-              position: itIdx,
+                categoryId: createdCat.id,
+                name: it.name,
+                price: it.price,
+                description: it.description,
+                imageUrl: it.image_url,
+                isVeg: true,
+                available: true,
+                position: itIdx,
+              });
             });
-          });
-        }
+          }
 
-        if (allItems.length > 0) {
-          await prisma.menuItem.createMany({
-            data: allItems,
-          });
-        }
+          if (allItems.length > 0) {
+            await prisma.menuItem.createMany({
+              data: allItems,
+            });
+          }
 
-        // Reload categories and items for the return payload
-        const updated = await prisma.restaurant.findUnique({
-          where: { id: restaurantId },
-          include: {
-            categories: { orderBy: { position: "asc" } },
-            menuItems: { orderBy: { position: "asc" } },
-          },
-        });
-        if (updated) {
-          restaurant = updated;
+          // Reload categories and items for the return payload
+          const updated = await prisma.restaurant.findUnique({
+            where: { id: restaurantId },
+            include: {
+              categories: { orderBy: { position: "asc" } },
+              menuItems: { orderBy: { position: "asc" } },
+            },
+          });
+          if (updated) {
+            restaurant = updated;
+          }
         }
+      } catch (err) {
+        console.error("[Restaurant Auto-seed Default Menu Failed]", err);
       }
-    } catch (err) {
-      console.error("[Restaurant Auto-seed Default Menu Failed]", err);
     }
     }
   }
@@ -271,6 +281,7 @@ export async function getOrCreateUserRestaurant(
       phone: restaurant.phone,
       whatsapp: restaurant.whatsapp,
       address: restaurant.address,
+      directions_url: restaurant.directionsUrl ?? null,
       hours: restaurant.hours,
       logo_url: restaurant.logoUrl,
       cover_url: restaurant.coverUrl,
@@ -1038,6 +1049,7 @@ export async function updateRestaurant(userId: string, data: Partial<RestaurantP
       ...(data.phone !== undefined ? { phone: sanitizePhone(data.phone) } : {}),
       ...(data.whatsapp !== undefined ? { whatsapp: sanitizePhone(data.whatsapp) } : {}),
       ...(data.address !== undefined ? { address: data.address ? sanitizeText(data.address, 300) : null } : {}),
+      ...(data.directionsUrl !== undefined ? { directionsUrl: data.directionsUrl ? sanitizeUrl(data.directionsUrl) : null } : {}),
       ...(data.hours !== undefined ? { hours: data.hours ? sanitizeText(data.hours, 120) : null } : {}),
       ...(data.description !== undefined ? { description: data.description ? sanitizeText(data.description, 500) : null } : {}),
       ...(data.isPureVeg !== undefined ? { isPureVeg: Boolean(data.isPureVeg) } : {}),
@@ -1173,7 +1185,7 @@ export async function addDish(
 
   const cleanPrice = sanitizePrice(data.price);
   const cleanDescription = data.description ? sanitizeText(data.description, 600) : null;
-  const cleanImageUrl = sanitizeUrl(data.imageUrl);
+  const uploadedImageUrl = sanitizeUrl(data.imageUrl);
 
   // Resolve valid categoryId (guard against "__NEW__", invalid strings, deleted categories)
   let category = null;
@@ -1206,6 +1218,10 @@ export async function addDish(
     where: { restaurantId: restaurant.id },
   });
 
+  // Automatically assign a matching real food photograph if owner did not upload an image
+  const resolvedImageUrl =
+    uploadedImageUrl || getSmartDishImageUrl(cleanName, category.name, data.isVeg ?? true);
+
   const item = await prisma.menuItem.create({
     data: {
       restaurantId: restaurant.id,
@@ -1213,7 +1229,7 @@ export async function addDish(
       name: cleanName,
       price: cleanPrice,
       description: cleanDescription,
-      imageUrl: cleanImageUrl,
+      imageUrl: resolvedImageUrl,
       isVeg: data.isVeg ?? true,
       available: true,
       position: currentCount,
@@ -1271,13 +1287,21 @@ export async function updateDish(
     }
   }
 
+  const nextName = updates.name !== undefined ? sanitizeText(updates.name, 120) : item.name;
+  const nextIsVeg = updates.isVeg !== undefined ? updates.isVeg : item.isVeg;
+  let resolvedUpdateImageUrl: string | null | undefined = undefined;
+  if (updates.imageUrl !== undefined) {
+    const cleanImg = sanitizeUrl(updates.imageUrl);
+    resolvedUpdateImageUrl = cleanImg || getSmartDishImageUrl(nextName, null, nextIsVeg);
+  }
+
   const updated = await prisma.menuItem.update({
     where: { id },
     data: {
-      ...(updates.name !== undefined ? { name: sanitizeText(updates.name, 120) } : {}),
+      ...(updates.name !== undefined ? { name: nextName } : {}),
       ...(updates.price !== undefined ? { price: sanitizePrice(updates.price) } : {}),
       ...(updates.description !== undefined ? { description: updates.description ? sanitizeText(updates.description, 600) : null } : {}),
-      ...(updates.imageUrl !== undefined ? { imageUrl: sanitizeUrl(updates.imageUrl) } : {}),
+      ...(resolvedUpdateImageUrl !== undefined ? { imageUrl: resolvedUpdateImageUrl } : {}),
       ...(updates.isVeg !== undefined ? { isVeg: updates.isVeg } : {}),
       ...(updates.available !== undefined ? { available: updates.available } : {}),
       ...(validatedCategoryId ? { categoryId: validatedCategoryId } : {}),
@@ -1407,6 +1431,7 @@ export async function getPublicRestaurantMenu(slug: string, tableNumber?: string
       phone: restaurant.phone,
       whatsapp: restaurant.whatsapp,
       address: restaurant.address,
+      directions_url: restaurant.directionsUrl ?? null,
       hours: restaurant.hours,
       logo_url: restaurant.logoUrl,
       cover_url: restaurant.coverUrl,

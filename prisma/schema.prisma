@@ -25,18 +25,23 @@ model User {
   id           String    @id @default(uuid())
   email        String    @unique
   passwordHash String    @map("password_hash")
-  fullName     String?   @map("full_name")
-  phone        String?
-  role         Role      @default(RESTAURANT_OWNER)
-  isVerified   Boolean   @default(false) @map("is_verified")
-  isBanned     Boolean   @default(false) @map("is_banned")
-  banReason    String?   @map("ban_reason")
-  deletedAt    DateTime? @map("deleted_at")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  fullName        String?   @map("full_name")
+  restaurantName  String?   @map("restaurant_name")
+  phone           String?
+  role            Role      @default(RESTAURANT_OWNER)
+  isVerified      Boolean   @default(false) @map("is_verified")
+  isBanned        Boolean   @default(false) @map("is_banned")
+  banReason       String?   @map("ban_reason")
+  deletedAt       DateTime? @map("deleted_at")
+  loginCount      Int       @default(0) @map("login_count")
+  lastLoginAt     DateTime? @map("last_login_at")
+  lastLoginMethod String?   @map("last_login_method")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
   restaurants    Restaurant[]
   sessions       Session[]
+  loginLogs      LoginLog[]
   supportTickets SupportTicket[]
 
   @@index([deletedAt])
@@ -60,11 +65,12 @@ model OtpVerification {
 }
 
 model PendingRegistration {
-  id           String   @id @default(uuid())
-  email        String   @unique
-  fullName     String?  @map("full_name")
-  phone        String?
-  passwordHash String   @map("password_hash")
+  id             String   @id @default(uuid())
+  email          String   @unique
+  fullName       String?  @map("full_name")
+  restaurantName String?  @map("restaurant_name")
+  phone          String?
+  passwordHash   String   @map("password_hash")
   attempts     Int      @default(1)
   lastOtpSent  DateTime @default(now()) @map("last_otp_sent")
   createdAt    DateTime @default(now()) @map("created_at")
@@ -88,6 +94,22 @@ model Session {
 
   @@index([userId])
   @@map("sessions")
+}
+
+model LoginLog {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  email     String
+  method    String   @default("EMAIL")
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("login_logs")
 }
 
 model Plan {
@@ -114,8 +136,9 @@ model Restaurant {
   slug      String   @unique
   phone     String?
   whatsapp  String?
-  address   String?
-  hours     String?  @default("Mon–Sun, 10:00 AM – 11:00 PM")
+  address       String?
+  directionsUrl String? @map("directions_url")
+  hours         String?  @default("Mon–Sun, 10:00 AM – 11:00 PM")
   logoUrl   String?  @map("logo_url")
   coverUrl  String?  @map("cover_url")
   planSlug      String            @default("starter") @map("plan_slug")

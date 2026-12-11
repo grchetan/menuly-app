@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import {
   MapPin,
+  Navigation,
   Clock,
   Phone,
   MessageCircle,
@@ -586,6 +587,16 @@ export function MenuView({
   );
 
   const contact = r.whatsapp || r.phone;
+  const resolvedDirectionsUrl = useMemo(() => {
+    const raw = (r as any).directions_url;
+    if (typeof raw === "string" && /^https?:\/\//i.test(raw.trim())) {
+      return raw.trim();
+    }
+    if (r.address && r.address.trim()) {
+      return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${r.name}, ${r.address}`)}`;
+    }
+    return null;
+  }, [r]);
 
   // Filtered categories to display based on selected pill
   const categoriesToRender = useMemo(() => {
@@ -779,9 +790,27 @@ export function MenuView({
                 {r.hours}
               </p>
             )}
-            <div className={cn("flex items-center gap-1.5 text-white/85 font-medium drop-shadow-sm", compact ? "text-[10px]" : "text-[11px] sm:text-xs")}>
-              <MapPin className={cn("text-orange-400 shrink-0", compact ? "size-3" : "size-3.5")} />
-              <span className="truncate">{r.address || "Dine-in, Takeaway & Table Service"}</span>
+            <div className="flex items-end justify-between gap-2">
+              <div className={cn("min-w-0 flex-1 flex items-center gap-1.5 text-white/85 font-medium drop-shadow-sm", compact ? "text-[10px]" : "text-[11px] sm:text-xs")}>
+                <MapPin className={cn("text-orange-400 shrink-0", compact ? "size-3" : "size-3.5")} />
+                <span className="truncate">{r.address || "Dine-in, Takeaway & Table Service"}</span>
+              </div>
+              {resolvedDirectionsUrl && (
+                <a
+                  href={resolvedDirectionsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  title="Open location in Google Maps"
+                  className={cn(
+                    "shrink-0 inline-flex items-center gap-1 rounded-full bg-white/95 hover:bg-white text-neutral-900 font-bold shadow-sm transition-transform active:scale-95",
+                    compact ? "px-2 py-0.5 text-[9.5px]" : "px-2.5 py-1 text-[10.5px] sm:text-xs"
+                  )}
+                >
+                  <Navigation className="size-3 text-emerald-700" />
+                  <span>Directions</span>
+                </a>
+              )}
             </div>
           </div>
         </div>
@@ -1087,8 +1116,19 @@ export function MenuView({
         {categoriesToRender.length === 0 && (
           <div className="py-16 text-center text-muted-foreground space-y-2">
             <UtensilsCrossed className="size-8 mx-auto opacity-40 text-orange-500" />
-            <p className="text-sm font-semibold">No dishes found</p>
-            <p className="text-xs">Try clearing your search query or filters.</p>
+            {items.length === 0 ? (
+              <>
+                <p className="text-sm font-semibold text-foreground">Menu Coming Soon</p>
+                <p className="text-xs max-w-xs mx-auto">
+                  {r?.name || "This restaurant"} is currently adding dishes. Please check back shortly!
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-semibold">No dishes found</p>
+                <p className="text-xs">Try clearing your search query or Veg filter.</p>
+              </>
+            )}
           </div>
         )}
 

@@ -7,7 +7,6 @@ import {
   ArrowUp,
   Pencil,
   Plus,
-  PlusCircle,
   Trash2,
   Eye,
   Upload,
@@ -26,9 +25,6 @@ import {
   FolderEdit,
   AlertTriangle,
   FolderPlus,
-  Flame,
-  Coffee,
-  Store,
   RefreshCw,
   Camera,
   ChevronLeft,
@@ -51,9 +47,6 @@ import { getSmartDishImageUrl } from "@/lib/dish-images";
 import {
   myMenuQuery,
   uploadImage,
-  STARTER_PRESETS,
-  type PresetTemplate,
-  applyPresetHelper,
   addCategoryHelper,
   renameCategoryHelper,
   deleteCategoryHelper,
@@ -143,11 +136,17 @@ function MyMenu() {
   const qc = useQueryClient();
   const refresh = () => qc.invalidateQueries({ queryKey: myMenuQuery.queryKey });
 
-  // Quick Add State (Single line entry with optional description)
+  // Quick Add State (Dish name, price, category, veg/non-veg & optional photo upload)
   const [quickName, setQuickName] = useState("");
   const [quickPrice, setQuickPrice] = useState("");
   const [quickDesc, setQuickDesc] = useState("");
   const [quickCatId, setQuickCatId] = useState(data?.categories?.[0]?.id || "");
+  const [quickIsVeg, setQuickIsVeg] = useState(true);
+  const [quickImageUrl, setQuickImageUrl] = useState<string | null>(null);
+  const [quickPhotoSummary, setQuickPhotoSummary] = useState<string | null>(null);
+  const [isUploadingQuickImg, setIsUploadingQuickImg] = useState(false);
+  const quickPhotoInputRef = useRef<HTMLInputElement>(null);
+  const quickNameInputRef = useRef<HTMLInputElement>(null);
   const [isQuickAdding, setIsQuickAdding] = useState(false);
 
   // Category and Item states
@@ -158,7 +157,6 @@ function MyMenu() {
   const [q, setQ] = useState("");
   const [activeCatTab, setActiveCatTab] = useState<string>("all");
   const [filter, setFilter] = useState<"all" | "soldout">("all");
-  const [showPresets, setShowPresets] = useState(Boolean(data?.items?.length === 0));
   const [isAiScanOpen, setIsAiScanOpen] = useState(false);
   const restoreInputRef = useRef<HTMLInputElement>(null);
   const [pendingBackup, setPendingBackup] = useState<{
@@ -167,25 +165,6 @@ function MyMenu() {
     sourceName?: string;
   } | null>(null);
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
-
-  // Live Starter Packs Query (Reflects Admin customizations immediately, cached for 5 min to eliminate DB round-trips)
-  const { data: starterPacksData } = useQuery<{ presets: PresetTemplate[]; defaultPresetId: string }>({
-    queryKey: ["starter-presets"],
-    queryFn: async () => {
-      try {
-        const res = await fetch("/api/starter-presets");
-        if (!res.ok) return { presets: STARTER_PRESETS, defaultPresetId: "dhaba" };
-        const d = await res.json();
-        return d?.presets?.length ? d : { presets: STARTER_PRESETS, defaultPresetId: "dhaba" };
-      } catch {
-        return { presets: STARTER_PRESETS, defaultPresetId: "dhaba" };
-      }
-    },
-    initialData: { presets: STARTER_PRESETS, defaultPresetId: "dhaba" },
-    staleTime: 1000 * 60 * 5,
-    refetchOnWindowFocus: false,
-  });
-  const activeStarterPresets: PresetTemplate[] = starterPacksData?.presets || STARTER_PRESETS;
 
   // Custom Dialog States (No Native Browser prompt/confirm)
   const [renamingCat, setRenamingCat] = useState<Category | null>(null);
@@ -203,8 +182,6 @@ function MyMenu() {
   const [pendingItemIds, setPendingItemIds] = useState<Record<string, boolean>>({});
   const [duplicatingItemId, setDuplicatingItemId] = useState<string | null>(null);
 
-  const [confirmingPreset, setConfirmingPreset] = useState<string | null>(null);
-  const [applyingPresetId, setApplyingPresetId] = useState<string | null>(null);
   const [dishPhotoSummary, setDishPhotoSummary] = useState<string | null>(null);
   const [previewDark, setPreviewDark] = useState(false);
 
@@ -238,12 +215,6 @@ function MyMenu() {
     const distance = 240;
     el.scrollBy({ left: direction === "left" ? -distance : distance, behavior: "smooth" });
   };
-
-  useEffect(() => {
-    if (data?.items && data.items.length === 0) {
-      setShowPresets(true);
-    }
-  }, [data?.items?.length]);
 
   useEffect(() => {
     if (data && data.categories.length > 0 && !quickCatId) {
@@ -346,8 +317,12 @@ function MyMenu() {
         }
       }
 
-      const targetCategoryName = data?.categories.find((c: Category) => c.id === targetCatId)?.name || "General Menu";
-      const autoPhoto = getSmartDishImageUrl(quickName.trim(), targetCategoryName, true);
+      const targetCategoryName =
+        createdCat?.name ||
+        data?.categories.find((c: Category) => c.id === targetCatId)?.name ||
+        "Main Dishes";
+      const autoPhoto = getSmartDishImageUrl(quickName.trim(), targetCategoryName, quickIsVeg);
+      const finalPhoto = quickImageUrl?.trim() || autoPhoto;
 
       const newItem = await addDishHelper({
         restaurant_id: rid,
@@ -355,7 +330,8 @@ function MyMenu() {
         name: quickName.trim(),
         price: priceNum,
         description: quickDesc.trim() || "",
-        image_url: autoPhoto,
+        image_url: finalPhoto,
+        is_veg: quickIsVeg,
       });
 
       // Optimistic cache update for instantaneous 0ms feedback!
@@ -370,10 +346,16 @@ function MyMenu() {
         };
       });
 
-      toast.success(`Added "${quickName.trim()}" (₹${priceNum})`);
+      toast.success(
+        quickImageUrl
+          ? `Added "${quickName.trim()}" (₹${priceNum}) with your photo!`
+          : `Added "${quickName.trim()}" (₹${priceNum}) with auto real food photo!`
+      );
       setQuickName("");
       setQuickPrice("");
       setQuickDesc("");
+      setQuickImageUrl(null);
+      setQuickPhotoSummary(null);
     } catch (err) {
       toast.error((err as Error).message);
       refresh();
@@ -382,69 +364,26 @@ function MyMenu() {
     }
   };
 
-  // 1-Click Starter Preset Apply (High-speed batch execution directly into live PostgreSQL)
-  const handleApplyPreset = async (presetId: string) => {
-    // If user already has existing items, prompt with Dual Options (Merge vs Replace)
-    if (data.items.length > 0) {
-      setConfirmingPreset(presetId);
-      return;
-    }
-    // If menu is empty, directly load
-    setApplyingPresetId(presetId);
-    setShowPresets(false);
+  const handleQuickPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || isUploadingQuickImg) return;
+    setIsUploadingQuickImg(true);
     try {
-      const updated = await applyPresetHelper(presetId, "merge");
-      if (updated?.restaurant && updated?.categories) {
-        qc.setQueryData(myMenuQuery.queryKey, (old: FullMenu | undefined) => {
-          if (!old) return old;
-          return {
-            ...old,
-            restaurant: updated.restaurant as any,
-            categories: updated.categories,
-            items: updated.items || [],
-          };
-        });
-      }
-      toast.success("Starter menu pack loaded! You can now adjust names and prices.");
+      const res = await uploadImage(file, "dish");
+      setQuickImageUrl(res.url);
+      setQuickPhotoSummary(res.summary);
+      toast.success(`Dish photo uploaded! (${res.summary})`);
     } catch (err) {
-      toast.error((err as Error).message);
-      refresh();
+      toast.error((err as Error).message || "Failed to upload dish photo");
     } finally {
-      setApplyingPresetId(null);
+      setIsUploadingQuickImg(false);
     }
   };
 
-  const confirmApplyPreset = async (mode: "merge" | "replace") => {
-    if (!confirmingPreset) return;
-    const targetPresetId = confirmingPreset;
-    setApplyingPresetId(targetPresetId);
-    // Instant modal dismissal for 0ms visual responsiveness
-    setConfirmingPreset(null);
-    setShowPresets(false);
-    try {
-      const updated = await applyPresetHelper(targetPresetId, mode);
-      if (updated?.restaurant && updated?.categories) {
-        qc.setQueryData(myMenuQuery.queryKey, (old: FullMenu | undefined) => {
-          if (!old) return old;
-          return {
-            ...old,
-            restaurant: updated.restaurant as any,
-            categories: updated.categories,
-            items: updated.items || [],
-          };
-        });
-      }
-      if (mode === "merge") {
-        toast.success("Starter pack added! Your existing dishes were kept and new items were merged.");
-      } else {
-        toast.success("Starter menu pack loaded! Your menu was reset to this pack.");
-      }
-    } catch (err) {
-      toast.error((err as Error).message);
-      refresh();
-    } finally {
-      setApplyingPresetId(null);
-    }
+  const focusQuickDishInput = () => {
+    quickNameInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => quickNameInputRef.current?.focus(), 200);
   };
 
   // Add Category
@@ -919,6 +858,7 @@ function MyMenu() {
           description: currentDraft.description.trim() || undefined,
           price,
           image_url: finalImageUrl,
+          is_veg: currentDraft.is_veg,
         });
         qc.setQueryData(myMenuQuery.queryKey, (old: FullMenu | undefined) => {
           if (!old) return old;
@@ -963,15 +903,6 @@ function MyMenu() {
           >
             <Sparkles className="size-3.5 text-orange-500" />
             AI Menu Scanner
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowPresets(!showPresets)}
-            className="gap-1.5 text-xs font-semibold"
-          >
-            <Sparkles className="size-3.5 text-accent" />
-            1-Click Menus
           </Button>
           <Button
             variant="outline"
@@ -1071,131 +1002,63 @@ function MyMenu() {
           </Button>
         </div>
 
-        {/* 1-Click Starter Menu Presets (Modern Executive Cuisine Packs) */}
-        {showPresets && (
-          <div className="rounded-3xl border border-border/80 bg-card/95 backdrop-blur-md p-5 sm:p-6 shadow-lift animate-rise">
-            <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border/60">
-              <div>
-                <div className="flex items-center gap-2">
-                  <div className="size-7 rounded-lg bg-accent/20 flex items-center justify-center text-accent-foreground">
-                    <Sparkles className="size-4" />
-                  </div>
-                  <h3 className="font-display text-base font-bold text-foreground">1-Click Starter Menu Packs</h3>
-                  <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary uppercase tracking-wider">
-                    Instant Setup
-                  </span>
+        {/* Empty Menu Onboarding Prompt for New Owners */}
+        {data.items.length === 0 && (
+          <div className="rounded-2xl border border-amber-500/35 bg-gradient-to-br from-amber-500/10 via-orange-500/5 to-card p-4 sm:p-5 shadow-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="size-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
+                  <ChefHat className="size-5" />
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Choose a curated cuisine to instantly populate your categories and dishes. You can customize prices and items anytime.
-                </p>
+                <div>
+                  <h3 className="font-serif font-bold text-sm sm:text-base text-foreground">
+                    Add Your Real Dishes &amp; Photos to Go Live
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed max-w-2xl">
+                    Your menu is currently empty! Add your café or restaurant&apos;s real items below with price &amp; photo
+                    (or upload your paper menu in <strong>AI Scan</strong>). If you skip uploading a photo, Menuly automatically assigns a matching real food photograph for every dish.
+                  </p>
+                </div>
               </div>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8 text-xs font-semibold text-muted-foreground hover:text-foreground self-start sm:self-auto cursor-pointer"
-                onClick={() => setShowPresets(false)}
-              >
-                Dismiss Pack
-              </Button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-              {activeStarterPresets.map((p: PresetTemplate) => {
-                const isLoadingThis = applyingPresetId === p.id;
-                const isAnyLoading = Boolean(applyingPresetId);
-
-                return (
-                  <div
-                    key={p.id}
-                    className="group relative flex flex-col justify-between rounded-2xl border border-border/80 bg-background/80 p-4 transition-all duration-200 hover:border-primary/50 hover:shadow-soft"
-                  >
-                    <div>
-                      {/* Top Header: Culinary Icon & Status Badge */}
-                      <div className="flex items-center justify-between gap-2">
-                        <div
-                          className={cn(
-                            "size-10 rounded-xl flex items-center justify-center shadow-xs border transition-transform duration-200 group-hover:scale-105",
-                            p.id === "dhaba" && "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30",
-                            p.id === "cafe" && "bg-orange-500/10 text-orange-600 dark:text-orange-400 border-orange-500/30",
-                            p.id === "south_indian" && "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
-                            p.id === "street_food" && "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30"
-                          )}
-                        >
-                          {p.id === "dhaba" && <Flame className="size-5" />}
-                          {p.id === "cafe" && <Coffee className="size-5" />}
-                          {p.id === "south_indian" && <UtensilsCrossed className="size-5" />}
-                          {p.id === "street_food" && <Store className="size-5" />}
-                        </div>
-                        <span className="rounded-full bg-secondary/80 border border-border/60 px-2.5 py-0.5 text-[10px] font-bold text-muted-foreground tracking-wide">
-                          {p.badge}
-                        </span>
-                      </div>
-
-                      {/* Title & Description */}
-                      <h4 className="mt-3 font-display text-sm font-bold text-foreground group-hover:text-primary transition-colors">
-                        {p.title}
-                      </h4>
-                      <p className="mt-1 text-xs text-muted-foreground leading-relaxed line-clamp-2">
-                        {p.description}
-                      </p>
-
-                      {/* Sample Dishes Badges */}
-                      <div className="mt-3 flex flex-wrap gap-1">
-                        {p.items.slice(0, 3).map((it: any, idx: number) => (
-                          <span
-                            key={idx}
-                            className="inline-block rounded-md bg-secondary/70 px-2 py-0.5 text-[10px] font-semibold text-foreground/80 truncate max-w-[120px]"
-                          >
-                            {it.name}
-                          </span>
-                        ))}
-                        {p.items.length > 3 && (
-                          <span className="inline-block rounded-md bg-secondary/40 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                            +{p.items.length - 3} more
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Action Button */}
-                    <Button
-                      size="sm"
-                      disabled={isAnyLoading}
-                      className="mt-4 w-full text-xs font-bold h-9 rounded-xl gap-1.5 shadow-xs transition-all cursor-pointer"
-                      onClick={() => handleApplyPreset(p.id)}
-                    >
-                      {isLoadingThis ? (
-                        <>
-                          <RefreshCw className="size-3.5 animate-spin" /> Loading Pack...
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="size-3.5 text-accent" /> Load Menu Pack
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                );
-              })}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={focusQuickDishInput}
+                  className="h-9 rounded-xl font-bold text-xs gap-1.5 cursor-pointer"
+                >
+                  <Plus className="size-3.5" /> Add First Dish
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setIsAiScanOpen(true)}
+                  className="h-9 rounded-xl font-semibold text-xs gap-1.5 cursor-pointer"
+                >
+                  <GeminiIcon size={13} /> Scan Paper Menu
+                </Button>
+              </div>
             </div>
           </div>
         )}
 
-        {/* CLEAN INLINE QUICK-ADD DISH BAR (Spacious, Modern & Fully Responsive) */}
+        {/* CLEAN INLINE QUICK-ADD DISH BAR (Spacious, Modern, Veg/Non-Veg + Dish Photo Upload / Auto Real Image) */}
         <div className="rounded-2xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-1.5">
               <span className="text-accent font-bold">⚡</span> Quick Add Dish
             </span>
-            <span className="text-xs text-muted-foreground hidden sm:inline">
-              Type dish name and price, then press Enter
+            <span className="text-[11px] font-medium text-muted-foreground">
+              Upload your dish photo or leave blank for instant Auto Real Food Photo
             </span>
           </div>
 
-          <form onSubmit={handleQuickAdd} className="space-y-2.5 sm:space-y-3 min-w-0">
-            {/* Row 1: Dish Name, Price, and Category */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_120px_minmax(0,1.5fr)] gap-2.5 sm:gap-3 min-w-0">
+          <form onSubmit={handleQuickAdd} className="space-y-3 min-w-0">
+            {/* Row 1: Dish Name, Price, Veg/Non-Veg Toggle, Category */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_115px_150px_minmax(0,1.3fr)] gap-2.5 sm:gap-3 min-w-0">
               <Input
+                ref={quickNameInputRef}
                 placeholder="Dish Name (e.g. Masala Dosa, Paneer Tikka, Chai)"
                 value={quickName}
                 onChange={(e) => setQuickName(e.target.value)}
@@ -1214,6 +1077,41 @@ function MyMenu() {
                   required
                 />
               </div>
+
+              {/* Veg / Non-Veg Compact Toggle */}
+              <div className="h-11 rounded-xl border border-border bg-background p-1 flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setQuickIsVeg(true)}
+                  className={cn(
+                    "flex-1 h-full rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer",
+                    quickIsVeg
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <span className="size-2.5 rounded-xs border border-emerald-600 flex items-center justify-center">
+                    <span className="size-1.5 rounded-full bg-emerald-600" />
+                  </span>
+                  Veg
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuickIsVeg(false)}
+                  className={cn(
+                    "flex-1 h-full rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer",
+                    !quickIsVeg
+                      ? "bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <span className="size-2.5 rounded-xs border border-rose-600 flex items-center justify-center">
+                    <span className="size-0 border-l-[3px] border-r-[3px] border-b-[5px] border-l-transparent border-r-transparent border-b-rose-600" />
+                  </span>
+                  Non-Veg
+                </button>
+              </div>
+
               <select
                 value={quickCatId || (data.categories[0]?.id ?? "__NEW__")}
                 onChange={(e) => {
@@ -1236,30 +1134,103 @@ function MyMenu() {
               </select>
             </div>
 
-            {/* Row 2: Optional Description & Add Dish Button */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
-              <Input
-                placeholder="Description (optional) e.g. Steaming hot aromatic spiced tea brewed with ginger & cardamom"
-                value={quickDesc}
-                onChange={(e) => setQuickDesc(e.target.value)}
-                className="bg-background text-xs sm:text-sm font-normal h-11 px-4 rounded-xl border-border flex-1 w-full"
-              />
-              <Button
-                type="submit"
-                disabled={isQuickAdding || !quickName.trim()}
-                className="w-full sm:w-auto font-bold text-xs sm:text-sm h-11 px-6 rounded-xl gap-1.5 shadow-xs shrink-0 whitespace-nowrap bg-primary text-primary-foreground cursor-pointer"
-              >
-                {isQuickAdding ? (
-                  <>
-                    <RefreshCw className="size-4 animate-spin" /> Adding...
-                  </>
-                ) : (
-                  <>
-                    <Plus className="size-4" /> Add Dish
-                  </>
-                )}
-              </Button>
-            </div>
+            {/* Row 2: Dish Photo Uploader (with Live Auto Real Photo Preview), Optional Description & Add Dish Button */}
+            {(() => {
+              const selectedQuickCatName =
+                newCat.trim() ||
+                data.categories.find((c) => c.id === quickCatId)?.name ||
+                data.categories[0]?.name ||
+                "Main Dishes";
+              const smartAutoPreviewUrl = getSmartDishImageUrl(
+                quickName.trim() || "Special Dish",
+                selectedQuickCatName,
+                quickIsVeg
+              );
+              const activePreviewUrl = quickImageUrl || smartAutoPreviewUrl;
+
+              return (
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-2.5 sm:gap-3">
+                  {/* Inline Dish Photo Upload + Smart Auto Photo Preview */}
+                  <div className="flex items-center gap-2.5 rounded-xl border border-border bg-background px-2.5 py-1.5 shrink-0">
+                    <input
+                      ref={quickPhotoInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleQuickPhotoUpload}
+                    />
+                    <div className="relative size-9 rounded-lg overflow-hidden border border-border/80 bg-muted shrink-0">
+                      <img
+                        src={activePreviewUrl}
+                        alt={quickName.trim() || "Dish preview"}
+                        className="size-full object-cover"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = smartAutoPreviewUrl;
+                        }}
+                      />
+                    </div>
+                    <div className="flex flex-col min-w-0 pr-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-foreground truncate max-w-[140px]">
+                        {quickImageUrl ? quickPhotoSummary || "Custom Photo ✓" : "Auto Real Photo"}
+                      </span>
+                      <span className="text-[10px] text-muted-foreground truncate max-w-[155px]">
+                        {quickImageUrl ? "Uploaded ready to save" : "Or upload your own dish pic"}
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isUploadingQuickImg}
+                      onClick={() => quickPhotoInputRef.current?.click()}
+                      className="h-8 px-2.5 rounded-lg text-[11px] font-semibold gap-1.5 shrink-0 cursor-pointer"
+                    >
+                      {isUploadingQuickImg ? (
+                        <RefreshCw className="size-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="size-3.5 text-primary" />
+                      )}
+                      <span>{quickImageUrl ? "Change" : "Upload Photo"}</span>
+                    </Button>
+                    {quickImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickImageUrl(null);
+                          setQuickPhotoSummary(null);
+                        }}
+                        title="Remove uploaded photo and use auto real photo"
+                        className="size-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer shrink-0"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <Input
+                    placeholder="Description (optional) e.g. Steaming hot aromatic spiced tea brewed with ginger & cardamom"
+                    value={quickDesc}
+                    onChange={(e) => setQuickDesc(e.target.value)}
+                    className="bg-background text-xs sm:text-sm font-normal h-11 px-4 rounded-xl border-border flex-1 w-full"
+                  />
+                  <Button
+                    type="submit"
+                    disabled={isQuickAdding || isUploadingQuickImg || !quickName.trim()}
+                    className="w-full lg:w-auto font-bold text-xs sm:text-sm h-11 px-6 rounded-xl gap-1.5 shadow-xs shrink-0 whitespace-nowrap bg-primary text-primary-foreground cursor-pointer"
+                  >
+                    {isQuickAdding ? (
+                      <>
+                        <RefreshCw className="size-4 animate-spin" /> Adding...
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="size-4" /> Add Dish
+                      </>
+                    )}
+                  </Button>
+                </div>
+              );
+            })()}
           </form>
 
           {/* Inline Add Category Form if triggered */}
@@ -1485,22 +1456,29 @@ function MyMenu() {
               )}
             </div>
 
-            {/* Empty State when no categories exist */}
-            {data.categories.length === 0 && (
-              <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center">
-                <ChefHat className="mx-auto size-10 text-muted-foreground opacity-50" />
-                <h3 className="mt-2 text-base font-bold">Your Menu is Empty</h3>
-                <p className="mt-1 text-xs text-muted-foreground max-w-sm mx-auto">
-                  Pick a 1-click starter template below to populate your menu in 1 second!
-                </p>
-                <Button size="sm" className="mt-3 font-bold text-xs" onClick={() => setShowPresets(true)}>
-                  <Sparkles className="size-3.5 mr-1.5" /> Pick Starter Menu
-                </Button>
+            {/* Empty State when no items exist yet */}
+            {data.items.length === 0 && (
+              <div className="rounded-2xl border border-dashed border-amber-500/40 bg-card p-8 text-center space-y-3">
+                <ChefHat className="mx-auto size-10 text-amber-500/80" />
+                <div className="space-y-1">
+                  <h3 className="text-base font-bold text-foreground">Your Menu is Empty</h3>
+                  <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
+                    Start by adding your restaurant&apos;s real dishes above! Upload your own food photos, or leave the photo blank to automatically get a real matching food picture.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <Button size="sm" className="font-bold text-xs gap-1.5 cursor-pointer" onClick={focusQuickDishInput}>
+                    <Plus className="size-3.5" /> Add Dish &amp; Upload Photo
+                  </Button>
+                  <Button size="sm" variant="outline" className="font-semibold text-xs gap-1.5 cursor-pointer" onClick={() => setIsAiScanOpen(true)}>
+                    <GeminiIcon size={12} /> Scan Menu Photo (AI)
+                  </Button>
+                </div>
               </div>
             )}
 
             {/* Empty Search / Filter State (when dishes exist but none match filter) */}
-            {data.categories.length > 0 && matchingItemsCount === 0 && (
+            {data.items.length > 0 && matchingItemsCount === 0 && (
               <div className="rounded-2xl border border-dashed border-border bg-card p-8 text-center animate-rise">
                 <Search className="mx-auto size-8 text-muted-foreground opacity-40 mb-2" />
                 <h4 className="text-sm font-bold text-foreground">No matching dishes found</h4>
@@ -2291,137 +2269,6 @@ function MyMenu() {
               )}
             </Button>
           </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* CUSTOM STARTER PACK CONFIRMATION MODAL - DUAL OPTION (MERGE OR REPLACE) */}
-      <Dialog open={!!confirmingPreset} onOpenChange={(open) => !open && setConfirmingPreset(null)}>
-        <DialogContent className="sm:max-w-lg p-6 sm:p-7 rounded-3xl">
-          {(() => {
-            const presetObj = activeStarterPresets.find((p) => p.id === confirmingPreset);
-            const presetName = presetObj?.title || "Starter Menu Pack";
-            const currentCount = data.items.length;
-            const newCount = presetObj?.items.length || 0;
-
-            return (
-              <>
-                <DialogHeader>
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 rounded-2xl bg-emerald-500/10 text-emerald-600">
-                      <Sparkles className="size-5" />
-                    </div>
-                    <div>
-                      <DialogTitle className="text-lg font-bold font-display text-foreground">
-                        Load "{presetName}"
-                      </DialogTitle>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        You have {currentCount} existing dish{currentCount === 1 ? "" : "es"} in your menu
-                      </p>
-                    </div>
-                  </div>
-                </DialogHeader>
-
-                <div className="py-4 space-y-3">
-                  <p className="text-xs text-muted-foreground">
-                    Choose how you would like to load this starter pack into your live menu:
-                  </p>
-
-                  {/* Option 1: MERGE (Keep existing dishes & append new pack) */}
-                  <div
-                    onClick={() => !applyingPresetId && confirmApplyPreset("merge")}
-                    className="group relative rounded-2xl border-2 border-emerald-500/40 bg-emerald-500/5 p-4 hover:border-emerald-600 hover:bg-emerald-500/10 transition-all cursor-pointer"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-sm text-foreground flex items-center gap-1.5">
-                            <PlusCircle className="size-4 text-emerald-600" />
-                            Add to Existing Menu (Merge)
-                          </span>
-                          <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white px-2 py-0.5 rounded-full">
-                            Recommended
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground leading-relaxed">
-                          Keep all your current <strong className="text-foreground">{currentCount} dish(es)</strong> completely safe. The new {newCount} dishes from this pack will be added into your categories.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="mt-3 flex justify-end">
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={!!applyingPresetId}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          confirmApplyPreset("merge");
-                        }}
-                        className="h-8 px-4 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs gap-1.5 cursor-pointer"
-                      >
-                        {applyingPresetId ? (
-                          <RefreshCw className="size-3 animate-spin" />
-                        ) : (
-                          <PlusCircle className="size-3.5" />
-                        )}
-                        <span>Keep &amp; Add Pack</span>
-                      </Button>
-                    </div>
-                  </div>
-
-                  {/* Option 2: REPLACE (Wipe current and load fresh) */}
-                  <div
-                    onClick={() => !applyingPresetId && confirmApplyPreset("replace")}
-                    className="group relative rounded-2xl border border-border/80 bg-card p-4 hover:border-red-400 hover:bg-red-500/5 transition-all cursor-pointer"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-sm text-foreground flex items-center gap-1.5">
-                            <RefreshCw className="size-4 text-muted-foreground group-hover:text-red-500 transition-colors" />
-                            Replace Entire Menu (Overwrite)
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground leading-relaxed">
-                          Delete existing {currentCount} dish(es) and categories. Start fresh with only "{presetName}".
-                        </p>
-                      </div>
-                    </div>
-                    <div className="mt-3 flex justify-end">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={!!applyingPresetId}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          confirmApplyPreset("replace");
-                        }}
-                        className="h-8 px-4 text-xs font-bold text-muted-foreground hover:text-red-600 hover:border-red-300 rounded-xl cursor-pointer"
-                      >
-                        {applyingPresetId ? (
-                          <RefreshCw className="size-3 animate-spin" />
-                        ) : (
-                          <Trash2 className="size-3.5" />
-                        )}
-                        <span>Replace Everything</span>
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex justify-end pt-2 border-t border-border/60">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => setConfirmingPreset(null)}
-                    className="h-9 px-4 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </>
-            );
-          })()}
         </DialogContent>
       </Dialog>
 

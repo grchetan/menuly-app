@@ -7,6 +7,7 @@ export interface CommunityRestaurantSummary {
   slug: string;
   description: string | null;
   address: string | null;
+  directionsUrl: string | null;
   city: string;
   hours: string | null;
   logoUrl: string | null;
@@ -138,6 +139,7 @@ export async function getCommunityRestaurants(params: {
       slug: r.slug,
       description: r.description || null,
       address: r.address || null,
+      directionsUrl: r.directionsUrl || null,
       city: extractedCity,
       hours: r.hours || "Mon–Sun, 10:00 AM – 11:00 PM",
       logoUrl: r.logoUrl || null,
@@ -264,6 +266,7 @@ export async function getCommunityRestaurantBySlug(
     slug: restaurant.slug,
     description: restaurant.description || null,
     address: restaurant.address || null,
+    directionsUrl: restaurant.directionsUrl || null,
     city: extractedCity,
     hours: restaurant.hours || "Mon–Sun, 10:00 AM – 11:00 PM",
     phone: null, // Hidden for privacy reasons as requested

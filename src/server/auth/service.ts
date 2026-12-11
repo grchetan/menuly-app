@@ -15,6 +15,9 @@ import { sendOtpEmail } from "../email/mailer";
 import { sendWhatsAppOtp } from "../whatsapp/sender";
 import { checkRateLimit, AuthRateLimits } from "./rate-limiter";
 import { sanitizePublicRole, type UserRole } from "./rbac";
+import { sanitizeUrl, sanitizeText } from "../security/sanitize";
+import { slugify } from "../../lib/config";
+import { invalidatePublicMenuCache, invalidateUserRestaurantCache } from "../restaurant/service";
 
 export interface ServiceResult<T = unknown> {
   success: boolean;
@@ -89,10 +92,11 @@ export async function signupUser(params: {
   email: string;
   password: string;
   fullName?: string;
+  restaurantName?: string;
   phone?: string;
   clientIp?: string;
 }): Promise<ServiceResult<{ email: string; requiresVerification: boolean; devOtp?: string; code?: string }>> {
-  const { email, password, fullName, phone, clientIp = "global" } = params;
+  const { email, password, fullName, restaurantName, phone, clientIp = "global" } = params;
 
   if (!email || !email.includes("@")) {
     return { success: false, status: 400, error: "Please enter a valid email address." };
@@ -141,6 +145,7 @@ export async function signupUser(params: {
     email: normalized,
     passwordHash,
     fullName: fullName || null,
+    restaurantName: restaurantName ? sanitizeText(restaurantName, 120) : null,
     phone: phone ? phone.trim() : null,
   });
 
@@ -271,6 +276,7 @@ export async function verifyUserOtp(params: {
         email: normalized,
         passwordHash: pending.passwordHash,
         ...(pending.fullName ? { fullName: pending.fullName } : {}),
+        ...(pending.restaurantName ? { restaurantName: pending.restaurantName } : {}),
         ...(pending.phone ? { phone: pending.phone } : {}),
         role: "RESTAURANT_OWNER",
         isVerified: true,
@@ -278,9 +284,11 @@ export async function verifyUserOtp(params: {
 
       // Remove from pending registrations
       await pendingRegistrationStore.delete(normalized);
+      await userStore.recordLogin({ userId: user.id, email: user.email, method: "SIGNUP_EMAIL" });
     } else if (!user.isVerified) {
       user = (await userStore.update(user.id, { isVerified: true })) || user;
       await pendingRegistrationStore.delete(normalized);
+      await userStore.recordLogin({ userId: user.id, email: user.email, method: "SIGNUP_EMAIL" });
     }
 
     const payload: TokenPayload = {
@@ -461,6 +469,7 @@ export async function verifyPhoneVerificationOtp(params: {
   email: string;
   phone: string;
   otp: string;
+  restaurantName?: string;
 }): Promise<
   ServiceResult<{
     user?: { id: string; email: string; role: UserRole; fullName: string | null; phone?: string | null };
@@ -469,7 +478,7 @@ export async function verifyPhoneVerificationOtp(params: {
     phone?: string;
   }>
 > {
-  const { email, phone, otp } = params;
+  const { email, phone, otp, restaurantName } = params;
   const normalized = email.toLowerCase().trim();
 
   const phoneValidation = parseAndValidateIndianMobile(phone);
@@ -502,18 +511,42 @@ export async function verifyPhoneVerificationOtp(params: {
       };
     }
 
-    const updatedUser = (await userStore.update(user.id, { phone: formattedPhone })) || user;
+    const cleanRestName = restaurantName ? sanitizeText(restaurantName, 120) : "";
+    const updatedUser =
+      (await userStore.update(user.id, {
+        phone: formattedPhone,
+        ...(cleanRestName ? { restaurantName: cleanRestName } : {}),
+      })) || user;
 
-    // Sync restaurant phone and whatsapp in database
+    // Sync restaurant phone, whatsapp & optional Cafe/Restaurant name in database
     if (Boolean(process.env["DATABASE_URL"])) {
       try {
-        await prisma.restaurant.updateMany({
-          where: { ownerId: user.id },
-          data: {
-            phone: formattedPhone,
-            whatsapp: tenDigits,
-          },
-        });
+        const existingRest = await prisma.restaurant.findFirst({ where: { ownerId: user.id } });
+        if (existingRest) {
+          const isPlaceholderName =
+            existingRest.name === "My Restaurant" ||
+            existingRest.name === "My Cafe & Restaurant" ||
+            existingRest.name.endsWith("'s Restaurant");
+          let nextSlug: string | undefined;
+          if (cleanRestName && isPlaceholderName) {
+            const base = slugify(cleanRestName) || "cafe";
+            const candidate = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+            const conflict = await prisma.restaurant.findUnique({ where: { slug: candidate } });
+            if (!conflict) nextSlug = candidate;
+          }
+          await prisma.restaurant.update({
+            where: { id: existingRest.id },
+            data: {
+              phone: formattedPhone,
+              whatsapp: tenDigits,
+              ...(cleanRestName && isPlaceholderName ? { name: cleanRestName } : {}),
+              ...(nextSlug ? { slug: nextSlug } : {}),
+            },
+          });
+          invalidatePublicMenuCache(existingRest.slug);
+          if (nextSlug) invalidatePublicMenuCache(nextSlug);
+        }
+        invalidateUserRestaurantCache(user.id);
       } catch (e) {
         console.warn("[Phone Link Sync Warning]:", e);
       }
@@ -673,6 +706,7 @@ export async function loginUser(params: {
   identifier?: string;
   password: string;
   clientIp?: string;
+  userAgent?: string | undefined;
 }): Promise<
   ServiceResult<{
     user?: { id: string; email: string; role: UserRole; fullName: string | null; phone?: string | null };
@@ -683,7 +717,7 @@ export async function loginUser(params: {
     devOtp?: string;
   }>
 > {
-  const { email, identifier, password, clientIp = "global" } = params;
+  const { email, identifier, password, clientIp = "global", userAgent } = params;
   const lookupInput = (identifier || email || "").trim();
 
   if (!lookupInput || !password) {
@@ -821,6 +855,14 @@ export async function loginUser(params: {
 
   const token = signAccessToken(payload);
   const { token: refreshToken } = generateRefreshToken();
+
+  await userStore.recordLogin({
+    userId: user.id,
+    email: user.email,
+    method: "EMAIL",
+    clientIp,
+    userAgent,
+  });
 
   return {
     success: true,
@@ -1082,6 +1124,7 @@ export async function updateUserProfile(params: {
   logoUrl?: string | null;
   coverUrl?: string | null;
   address?: string | null;
+  directionsUrl?: string | null;
   description?: string | null;
   hours?: string | null;
 }): Promise<ServiceResult<{ user: TokenPayload; token: string }>> {
@@ -1095,6 +1138,7 @@ export async function updateUserProfile(params: {
     logoUrl,
     coverUrl,
     address,
+    directionsUrl,
     description,
     hours,
   } = params;
@@ -1136,10 +1180,13 @@ export async function updateUserProfile(params: {
             ...(logoUrl !== undefined ? { logoUrl: logoUrl || null } : {}),
             ...(coverUrl !== undefined ? { coverUrl: coverUrl || null } : {}),
             ...(address !== undefined ? { address: address ? address.trim() : null } : {}),
+            ...(directionsUrl !== undefined ? { directionsUrl: directionsUrl ? sanitizeUrl(directionsUrl) : null } : {}),
             ...(description !== undefined ? { description: description ? description.trim() : null } : {}),
             ...(hours !== undefined ? { hours: hours ? hours.trim() : null } : {}),
           },
         });
+        invalidatePublicMenuCache(rest.slug);
+        invalidateUserRestaurantCache(userId);
       }
     } catch {
       // fallback

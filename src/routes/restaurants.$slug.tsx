@@ -102,6 +102,7 @@ interface StorefrontDetail {
   slug: string;
   description: string | null;
   address: string | null;
+  directionsUrl?: string | null;
   city: string;
   hours: string | null;
   logoUrl: string | null;
@@ -256,9 +257,12 @@ function RestaurantStorefrontPage() {
     }
   };
 
-  // Google Maps Directions link
+  // Google Maps Directions link (prefers owner's explicit Google Maps share URL)
   const directionsUrl = useMemo(() => {
     if (!restaurant) return "#";
+    if (restaurant.directionsUrl && /^https?:\/\//i.test(restaurant.directionsUrl.trim())) {
+      return restaurant.directionsUrl.trim();
+    }
     const q = encodeURIComponent(`${restaurant.name}, ${restaurant.address || restaurant.city || "India"}`);
     return `https://www.google.com/maps/search/?api=1&query=${q}`;
   }, [restaurant]);

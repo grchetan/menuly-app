@@ -9,6 +9,7 @@ import {
   Lock,
   Smartphone,
   MapPin,
+  Navigation,
   ShieldCheck,
   CheckCircle2,
   RefreshCw,
@@ -146,6 +147,7 @@ function ProfilePage() {
   const [verifiedPhone, setVerifiedPhone] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [directionsUrl, setDirectionsUrl] = useState("");
   const [description, setDescription] = useState("");
   const [logo, setLogo] = useState<string | null>(null);
   const [logoSummary, setLogoSummary] = useState<string | null>(null);
@@ -234,6 +236,7 @@ function ProfilePage() {
         }
       }
       if (restaurant.address) setAddress(restaurant.address);
+      if ((restaurant as any).directions_url) setDirectionsUrl((restaurant as any).directions_url);
       if (restaurant.description) setDescription(restaurant.description);
       if (restaurant.logo_url) setLogo(restaurant.logo_url);
       if (restaurant.cover_url) setCoverImage(restaurant.cover_url);
@@ -415,6 +418,7 @@ function ProfilePage() {
             if (cachedMenu.restaurant) {
               cachedMenu.restaurant.name = restaurantName;
               cachedMenu.restaurant.address = address.trim() || null;
+              cachedMenu.restaurant.directions_url = directionsUrl.trim() || null;
               cachedMenu.restaurant.description = description.trim() || null;
               cachedMenu.restaurant.logo_url = logo;
               cachedMenu.restaurant.cover_url = coverImage;
@@ -438,6 +442,7 @@ function ProfilePage() {
             logoUrl: logo,
             coverUrl: coverImage,
             address: address.trim() || null,
+            directionsUrl: directionsUrl.trim() || null,
             description: description.trim() || null,
           }),
         });
@@ -460,6 +465,7 @@ function ProfilePage() {
           name: restaurantName,
           phone: verifiedPhone || null,
           address: address.trim() || null,
+          directionsUrl: directionsUrl.trim() || null,
           description: description.trim() || null,
           logoUrl: logo,
           coverUrl: coverImage,
@@ -804,7 +810,7 @@ function ProfilePage() {
                 {/* Restaurant Address / Location */}
                 <div className="space-y-1.5">
                   <Label htmlFor="profileAddress" className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                    <MapPin className="size-3.5 text-primary" /> Restaurant Address & Location
+                    <MapPin className="size-3.5 text-primary" /> Restaurant Address &amp; Location
                   </Label>
                   <div className="relative">
                     <Input
@@ -817,6 +823,39 @@ function ProfilePage() {
                     />
                     <MapPin className="absolute left-3.5 top-3 size-4 text-muted-foreground pointer-events-none" />
                   </div>
+                </div>
+
+                {/* Google Maps Direction Link */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="profileDirectionsUrl" className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                      <Navigation className="size-3.5 text-primary" /> Google Maps Direction Link
+                    </Label>
+                    {directionsUrl.trim() && (
+                      <a
+                        href={directionsUrl.trim()}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] font-bold text-primary hover:underline inline-flex items-center gap-1"
+                      >
+                        Test Link <ExternalLink className="size-3" />
+                      </a>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <Input
+                      id="profileDirectionsUrl"
+                      type="url"
+                      placeholder="https://maps.app.goo.gl/... or https://www.google.com/maps/..."
+                      value={directionsUrl}
+                      onChange={(e) => setDirectionsUrl(e.target.value)}
+                      className="pl-10 h-10 rounded-xl text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
+                    />
+                    <Navigation className="absolute left-3.5 top-3 size-4 text-muted-foreground pointer-events-none" />
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">
+                    Paste your Google Maps Share link so diners get a 1-tap Directions button right on your cafe menu.
+                  </p>
                 </div>
 
                 {/* Restaurant Story / Tagline / About */}
