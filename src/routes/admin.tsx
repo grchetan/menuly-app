@@ -1224,11 +1224,18 @@ function AdminPage() {
       toast.success(`Account for ${userToDelete.name} moved to Trash (Recycle Bin). Kept for 30 days.`);
       setUserToDelete(null);
 
-      // Refresh trash items list
-      fetch("/api/admin/trash", { headers: { Authorization: `Bearer ${token}` } })
+      // Refresh trash items and active restaurants list
+      fetch("/api/admin/trash", { cache: "no-store", headers: { Authorization: `Bearer ${token}` } })
         .then((r) => r.json())
         .then((d) => {
           if (d.success && Array.isArray(d.trash)) setTrashItems(d.trash);
+        })
+        .catch(() => {});
+
+      fetch("/api/admin/restaurants", { cache: "no-store", headers: { Authorization: `Bearer ${token}` } })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.success && Array.isArray(d.restaurants)) setRestaurants(d.restaurants);
         })
         .catch(() => {});
     } catch (err: any) {
@@ -3394,7 +3401,7 @@ function AdminPage() {
         {/* TAB 3: RESTAURANT DIRECTORY */}
         {activeTab === "restaurants" && (() => {
           const renderRestaurantActions = (res: AdminRestaurant, mobile = false) => (
-            <div className={cn("flex flex-wrap items-center gap-1.5", mobile ? "justify-start pt-2 border-t border-border/50" : "justify-end")}>
+            <div className={cn("flex flex-wrap items-center gap-2", mobile ? "justify-start pt-3 border-t border-border/50" : "justify-end")}>
               <Button
                 size="sm"
                 variant="outline"
@@ -3488,23 +3495,26 @@ function AdminPage() {
                 </div>
               ) : (
                 <>
-                  {/* Mobile & Tablet Card Grid (Zero Horizontal Scrolling) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:hidden">
+                  {/* Mobile & Tablet Separated Cards (Clear visual breathing room between outlets) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 lg:hidden">
                     {filteredRestaurants.map((res) => (
-                      <div key={res.id} className="rounded-2xl border bg-card p-4 shadow-xs space-y-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
+                      <div
+                        key={res.id}
+                        className="rounded-2xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-3.5"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 space-y-1">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
                               <Store className="size-3 shrink-0" /> Restaurant
                             </p>
-                            <h3 className="font-bold text-sm text-foreground truncate">{res.name}</h3>
+                            <h3 className="font-bold text-base text-foreground truncate">{res.name}</h3>
                             <a
                               href={`/menu/${res.slug}`}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-xs text-primary hover:underline inline-flex items-center gap-1 mt-0.5 font-mono truncate max-w-full"
+                              className="text-xs text-primary hover:underline inline-flex items-center gap-1 font-mono truncate max-w-full"
                             >
-                              /menu/{res.slug} <ExternalLink className="size-2.5 shrink-0" />
+                              /menu/{res.slug} <ExternalLink className="size-3 shrink-0" />
                             </a>
                           </div>
                           <span
@@ -3523,24 +3533,24 @@ function AdminPage() {
 
                         <div
                           onClick={() => setInspectingRestaurant(res)}
-                          className="rounded-xl border border-border/60 bg-muted/20 p-2.5 space-y-1 cursor-pointer hover:bg-primary/5 transition-colors"
+                          className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-1.5 cursor-pointer hover:bg-primary/5 transition-colors"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-bold text-foreground flex items-center gap-1 truncate">
-                              <User className="size-3 text-primary shrink-0" />
-                              Owner: {res.ownerName}
+                            <span className="text-xs font-bold text-foreground flex items-center gap-1.5 truncate">
+                              <User className="size-3.5 text-primary shrink-0" />
+                              {res.ownerName}
                             </span>
-                            <span className="text-[10px] font-mono text-primary font-bold bg-primary/10 px-1.5 py-0.5 rounded shrink-0">
-                              A-Z Data
+                            <span className="text-[10px] font-mono text-primary font-bold bg-primary/10 px-2 py-0.5 rounded shrink-0">
+                              Owner Info
                             </span>
                           </div>
-                          <p className="text-[11px] text-muted-foreground truncate">{res.ownerEmail}</p>
-                          <p className="text-[11px] font-mono text-foreground">{res.phone || "No phone linked"}</p>
+                          <p className="text-xs text-muted-foreground truncate">{res.ownerEmail}</p>
+                          <p className="text-xs font-mono text-foreground">{res.phone || "No phone linked"}</p>
                         </div>
 
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-foreground">
-                            {res.dishCount} dishes ({res.categoryCount} cats)
+                        <div className="flex items-center justify-between text-xs pt-0.5">
+                          <span className="font-semibold text-muted-foreground">
+                            {res.dishCount} dishes • {res.categoryCount} cats
                           </span>
                           <span className="font-extrabold text-primary">
                             {res.qrScans.toLocaleString()} scans
@@ -3774,8 +3784,8 @@ function AdminPage() {
           const renderUserActions = (u: AdminUser, mobile = false) => (
             <div
               className={cn(
-                "flex flex-wrap items-center gap-1.5",
-                mobile ? "justify-start pt-2.5 border-t border-border/60" : "justify-end"
+                "flex flex-wrap items-center gap-2",
+                mobile ? "justify-start pt-3 border-t border-border/50" : "justify-end"
               )}
             >
               {/* Smart WhatsApp / Email Follow-up */}
@@ -4001,23 +4011,23 @@ function AdminPage() {
               </div>
 
               {/* Users / Pending / Login Audit Content */}
-              <div className="overflow-hidden rounded-2xl border bg-card shadow-soft">
+              <div className="space-y-4">
                 {userRoleFilter === "login_logs" ? (
-                  <div className="space-y-0">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-b bg-muted/30 p-4 text-xs">
-                      <div className="rounded-xl border bg-card p-3">
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                      <div className="rounded-2xl border bg-card p-4 shadow-xs">
                         <p className="text-[11px] font-bold uppercase text-muted-foreground">Logins Today</p>
                         <p className="mt-1 font-display text-xl font-extrabold text-foreground">
                           {loginSummary.todayLogins}
                         </p>
                       </div>
-                      <div className="rounded-xl border bg-card p-3">
+                      <div className="rounded-2xl border bg-card p-4 shadow-xs">
                         <p className="text-[11px] font-bold uppercase text-muted-foreground">Unique Users Today</p>
                         <p className="mt-1 font-display text-xl font-extrabold text-primary">
                           {loginSummary.uniqueActiveToday}
                         </p>
                       </div>
-                      <div className="rounded-xl border bg-card p-3">
+                      <div className="rounded-2xl border bg-card p-4 shadow-xs">
                         <p className="text-[11px] font-bold uppercase text-muted-foreground">Recorded Logins Total</p>
                         <p className="mt-1 font-display text-xl font-extrabold text-foreground">
                           {loginSummary.totalLogins}
@@ -4026,7 +4036,7 @@ function AdminPage() {
                     </div>
 
                     {loginLogs.length === 0 ? (
-                      <div className="px-5 py-14 text-center text-muted-foreground">
+                      <div className="rounded-2xl border bg-card px-5 py-14 text-center text-muted-foreground shadow-soft">
                         <Activity className="size-8 mx-auto mb-2 text-muted-foreground/40" />
                         <p className="font-bold text-foreground text-sm">No login events recorded yet</p>
                         <p className="text-xs text-muted-foreground mt-1">
@@ -4035,23 +4045,23 @@ function AdminPage() {
                       </div>
                     ) : (
                       <>
-                        {/* Mobile Login Logs Cards */}
-                        <div className="divide-y divide-border/60 md:hidden">
+                        {/* Mobile Separated Login Log Cards */}
+                        <div className="space-y-3.5 md:hidden">
                           {loginLogs.map((log) => (
-                            <div key={log.id} className="p-4 space-y-2 text-xs">
+                            <div key={log.id} className="rounded-2xl border border-border/80 bg-card p-4 shadow-xs space-y-2.5 text-xs">
                               <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="font-bold text-foreground truncate">{log.userName}</div>
-                                  <div className="text-[11px] text-muted-foreground truncate">{log.email}</div>
-                                  {log.phone && <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">{log.phone}</div>}
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="font-bold text-sm text-foreground truncate">{log.userName}</div>
+                                  <div className="text-xs text-muted-foreground truncate">{log.email}</div>
+                                  {log.phone && <div className="text-xs font-mono text-emerald-700 dark:text-emerald-400">{log.phone}</div>}
                                 </div>
-                                <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold uppercase text-foreground">
+                                <span className="shrink-0 rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-bold uppercase text-foreground">
                                   {log.method.replace("_", " ")}
                                 </span>
                               </div>
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-[11px]">
                                 <span className="font-semibold text-foreground">
-                                  Restaurant: {log.restaurantName || "—"} ({log.dishCount} dishes)
+                                  {log.restaurantName || "—"} ({log.dishCount} dishes)
                                 </span>
                                 <span className="text-muted-foreground">
                                   {log.loginCount}x •{" "}
@@ -4068,7 +4078,7 @@ function AdminPage() {
                         </div>
 
                         {/* Desktop Login Logs Table */}
-                        <div className="hidden md:block">
+                        <div className="hidden md:block overflow-hidden rounded-2xl border bg-card shadow-soft">
                           <table className="w-full text-left text-sm">
                             <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
                               <tr>
@@ -4177,7 +4187,7 @@ function AdminPage() {
                   </div>
                 ) : userRoleFilter === "pending" ? (
                   pendingSignups.length === 0 ? (
-                    <div className="px-5 py-14 text-center text-muted-foreground">
+                    <div className="rounded-2xl border bg-card px-5 py-14 text-center text-muted-foreground shadow-soft">
                       <CheckCircle2 className="size-8 mx-auto mb-2 text-emerald-500/60" />
                       <p className="font-bold text-foreground text-sm">No abandoned signups</p>
                       <p className="text-xs text-muted-foreground mt-1">
@@ -4186,25 +4196,25 @@ function AdminPage() {
                     </div>
                   ) : (
                     <>
-                      {/* Mobile Pending OTP Cards */}
-                      <div className="divide-y divide-border/60 md:hidden">
+                      {/* Mobile Separated Pending OTP Cards */}
+                      <div className="space-y-3.5 md:hidden">
                         {pendingSignups.map((p) => (
-                          <div key={p.id} className="p-4 space-y-2.5 text-xs">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <div className="size-9 rounded-xl bg-amber-500/10 text-amber-600 font-bold text-sm flex items-center justify-center shrink-0">
+                          <div key={p.id} className="rounded-2xl border border-border/80 bg-card p-4 shadow-xs space-y-3 text-xs">
+                            <div className="flex items-start justify-between gap-2.5">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="size-10 rounded-xl bg-amber-500/10 text-amber-600 font-bold text-sm flex items-center justify-center shrink-0">
                                   {(p.fullName || p.email).slice(0, 2).toUpperCase()}
                                 </div>
                                 <div className="min-w-0">
-                                  <div className="font-bold text-foreground truncate">{p.fullName || "Unverified Visitor"}</div>
-                                  <div className="text-[11px] text-muted-foreground truncate">{p.email}</div>
+                                  <div className="font-bold text-sm text-foreground truncate">{p.fullName || "Unverified Visitor"}</div>
+                                  <div className="text-xs text-muted-foreground truncate">{p.email}</div>
                                 </div>
                               </div>
-                              <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                              <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase bg-amber-500/10 text-amber-700 dark:text-amber-400">
                                 Awaiting OTP
                               </span>
                             </div>
-                            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                            <div className="flex items-center justify-between border-t border-border/50 pt-2.5 text-xs text-muted-foreground">
                               <span>{p.phone || "Email only"}</span>
                               <span>{p.attempts} attempts</span>
                             </div>
@@ -4213,7 +4223,7 @@ function AdminPage() {
                       </div>
 
                       {/* Desktop Pending OTP Table */}
-                      <div className="hidden md:block">
+                      <div className="hidden md:block overflow-hidden rounded-2xl border bg-card shadow-soft">
                         <table className="w-full text-left text-sm">
                           <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
                             <tr>
@@ -4303,7 +4313,7 @@ function AdminPage() {
                     </>
                   )
                 ) : visibleUsers.length === 0 ? (
-                  <div className="px-5 py-14 text-center text-muted-foreground">
+                  <div className="rounded-2xl border bg-card px-5 py-14 text-center text-muted-foreground shadow-soft">
                     <Users className="size-8 mx-auto mb-2 text-muted-foreground/40" />
                     <p className="font-bold text-foreground text-sm">No users found</p>
                     <p className="text-xs text-muted-foreground mt-1">
@@ -4312,62 +4322,66 @@ function AdminPage() {
                   </div>
                 ) : (
                   <>
-                    {/* Responsive Mobile & Tablet Cards (< 1024px) */}
-                    <div className="divide-y divide-border/60 lg:hidden">
+                    {/* Separated, Decluttered Mobile & Tablet User Cards (< 1024px) */}
+                    <div className="space-y-4 lg:hidden">
                       {visibleUsers.map((u) => (
-                        <div key={u.id} className="p-4 space-y-3">
-                          <div className="flex items-start justify-between gap-2.5">
+                        <div
+                          key={u.id}
+                          className="rounded-2xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-4"
+                        >
+                          {/* Row 1: Owner Identity & Role/Status */}
+                          <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className="size-10 rounded-xl bg-primary/10 text-primary font-bold text-sm flex items-center justify-center shrink-0">
+                              <div className="size-11 rounded-xl bg-primary/10 text-primary font-bold text-sm flex items-center justify-center shrink-0">
                                 {u.name.slice(0, 2).toUpperCase()}
                               </div>
-                              <div className="min-w-0">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
-                                  Owner Name
-                                </span>
-                                <div className="font-bold text-sm text-foreground truncate">{u.name}</div>
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="font-bold text-base text-foreground truncate leading-tight">
+                                  {u.name}
+                                </div>
                                 <div className="text-xs text-muted-foreground truncate">{u.email}</div>
                               </div>
                             </div>
 
-                            <div className="flex flex-col items-end gap-1 shrink-0">
+                            <div className="flex flex-col items-end gap-1.5 shrink-0">
                               {u.email === "menulyofficial@gmail.com" ? (
-                                <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 inline-flex items-center gap-1">
+                                <span className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 inline-flex items-center gap-1">
                                   <ShieldCheck className="size-3" /> Master
                                 </span>
                               ) : (
                                 <span
                                   className={cn(
-                                    "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
+                                    "rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase",
                                     u.role === "super_admin"
                                       ? "bg-purple-100 text-purple-900 border border-purple-200"
-                                      : "bg-muted text-foreground"
+                                      : "bg-secondary text-foreground"
                                   )}
                                 >
                                   {u.role === "super_admin" ? "Admin" : "Owner"}
                                 </span>
                               )}
                               {u.isBanned ? (
-                                <span className="text-[10px] font-bold text-amber-600">Suspended</span>
+                                <span className="text-[11px] font-bold text-amber-600">Suspended</span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-veg">
+                                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-veg">
                                   <span className="size-1.5 rounded-full bg-veg" /> Active
                                 </span>
                               )}
                             </div>
                           </div>
 
-                          <div className="rounded-xl border border-border/60 bg-muted/20 p-2.5 space-y-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-primary block">
-                                  Restaurant / Cafe Name
+                          {/* Row 2: Clean Separated Restaurant & Menu Summary */}
+                          <div className="border-t border-border/50 pt-3.5 space-y-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 space-y-0.5">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+                                  Restaurant
                                 </span>
-                                <span className="font-bold text-xs text-foreground truncate block">
+                                <span className="font-bold text-sm text-foreground truncate block">
                                   {u.restaurantName}
                                 </span>
                               </div>
-                              <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold uppercase">
+                              <span className="shrink-0 rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-bold uppercase text-foreground">
                                 {u.plan}
                               </span>
                             </div>
@@ -4377,15 +4391,15 @@ function AdminPage() {
                                 href={`/menu/${u.restaurantSlug}`}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="text-[11px] font-mono text-primary hover:underline inline-flex items-center gap-1"
+                                className="text-xs font-mono text-primary hover:underline inline-flex items-center gap-1 break-all"
                               >
-                                /menu/{u.restaurantSlug} <ExternalLink className="size-2.5" />
+                                /menu/{u.restaurantSlug} <ExternalLink className="size-3 shrink-0" />
                               </a>
                             )}
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
-                              <span className="font-mono flex items-center gap-1">
-                                <Phone className="size-3 text-emerald-600" />
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                              <span className="font-mono flex items-center gap-1.5">
+                                <Phone className="size-3.5 text-emerald-600 shrink-0" />
                                 {u.phone ? (
                                   <span className="font-semibold text-foreground">{u.phone}</span>
                                 ) : (
@@ -4395,19 +4409,20 @@ function AdminPage() {
                               {u.role !== "super_admin" && (
                                 <span
                                   className={cn(
-                                    "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                                    "rounded-full px-2.5 py-0.5 text-[11px] font-bold",
                                     u.dishCount === 0
                                       ? "bg-rose-500/10 text-rose-600 border border-rose-500/20"
                                       : "bg-veg/10 text-veg"
                                   )}
                                 >
-                                  {u.dishCount === 0 ? "0 dishes — No Menu" : `${u.dishCount} dishes • ${u.qrScans} scans`}
+                                  {u.dishCount === 0 ? "Empty Menu" : `${u.dishCount} dishes • ${u.qrScans} scans`}
                                 </span>
                               )}
                             </div>
                           </div>
 
-                          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                          {/* Row 3: Activity Footer */}
+                          <div className="flex items-center justify-between text-xs text-muted-foreground border-t border-border/50 pt-3">
                             <span>
                               {u.loginCount} {u.loginCount === 1 ? "login" : "logins"}
                               {u.lastLoginMethod ? ` (${u.lastLoginMethod.replace("_", " ")})` : ""}
@@ -4424,13 +4439,14 @@ function AdminPage() {
                             </span>
                           </div>
 
+                          {/* Row 4: Spaced Actions */}
                           {renderUserActions(u, true)}
                         </div>
                       ))}
                     </div>
 
                     {/* Non-Clipping Responsive Desktop Table (>= 1024px) */}
-                    <div className="hidden lg:block">
+                    <div className="hidden lg:block overflow-hidden rounded-2xl border bg-card shadow-soft">
                       <table className="w-full text-left text-sm">
                         <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
                           <tr>
@@ -6163,32 +6179,129 @@ function AdminPage() {
               </div>
             </div>
 
-            {/* Trash Table */}
-            <div className="overflow-hidden rounded-2xl border bg-card shadow-soft">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[620px] text-left text-sm">
-                  <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
-                    <tr>
-                      <th className="px-5 py-3">Account &amp; Contact</th>
-                      <th className="px-5 py-3">Associated Restaurant</th>
-                      <th className="px-5 py-3">Moved to Trash</th>
-                      <th className="px-5 py-3">Auto Purge In</th>
-                      <th className="px-5 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60">
-                    {trashItems.length === 0 ? (
+            {/* Responsive Empty State, Mobile Cards & Desktop Table */}
+            {trashItems.length === 0 ? (
+              <div className="rounded-2xl border bg-card px-5 py-14 text-center text-muted-foreground shadow-soft">
+                <CheckCircle2 className="size-9 mx-auto mb-2.5 text-emerald-500/70" />
+                <p className="font-bold text-foreground text-base">Trash is completely empty</p>
+                <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+                  No deleted accounts or restaurants are currently pending purge.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Mobile & Tablet Trash Cards (< 1024px — Zero Horizontal Clipping) */}
+                <div className="space-y-4 lg:hidden">
+                  {trashItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl border border-destructive/20 bg-card p-4 sm:p-5 shadow-xs space-y-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="size-10 rounded-xl bg-destructive/10 text-destructive font-bold text-sm flex items-center justify-center shrink-0">
+                            {(item.fullName || item.email).slice(0, 2).toUpperCase()}
+                          </div>
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="font-bold text-sm text-foreground truncate">
+                              {item.fullName || "User Account"}
+                            </div>
+                            <div className="text-xs text-muted-foreground truncate">{item.email}</div>
+                            {item.phone && (
+                              <div className="text-xs font-mono text-muted-foreground/90">{item.phone}</div>
+                            )}
+                          </div>
+                        </div>
+
+                        <span
+                          className={cn(
+                            "shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold border",
+                            item.daysRemaining <= 3
+                              ? "bg-red-500/10 text-red-600 border-red-500/30 animate-pulse"
+                              : item.daysRemaining <= 7
+                              ? "bg-amber-500/10 text-amber-600 border-amber-500/30"
+                              : "bg-secondary text-foreground border-border/40"
+                          )}
+                        >
+                          <Clock className="size-3" />
+                          {item.daysRemaining}d left
+                        </span>
+                      </div>
+
+                      <div className="border-t border-border/50 pt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        {item.restaurant ? (
+                          <div className="min-w-0">
+                            <div className="font-bold text-foreground truncate">{item.restaurant.name}</div>
+                            <div className="text-[11px] font-mono text-muted-foreground truncate">
+                              /menu/{item.restaurant.slug}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">No restaurant linked</span>
+                        )}
+                        <span className="text-[11px] text-muted-foreground">
+                          Deleted{" "}
+                          {new Date(item.deletedAt).toLocaleDateString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-border/50">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 flex-1 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/10 font-bold cursor-pointer"
+                          disabled={restoringTrashId === item.id}
+                          onClick={() => handleRestoreTrash(item.id)}
+                          title="Restore account and restaurant to active status"
+                        >
+                          {restoringTrashId === item.id ? (
+                            <RefreshCw className="size-3.5 animate-spin" />
+                          ) : (
+                            <RotateCcw className="size-3.5" />
+                          )}
+                          <span>Restore</span>
+                        </Button>
+
+                        {isMasterAdmin && (
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            className="h-8 flex-1 text-xs gap-1.5 font-bold cursor-pointer"
+                            disabled={purgingTrashId === item.id}
+                            onClick={() => handlePurgeTrash(item.id, item.email)}
+                            title="Permanently remove from PostgreSQL immediately"
+                          >
+                            {purgingTrashId === item.id ? (
+                              <RefreshCw className="size-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="size-3.5" />
+                            )}
+                            <span>Purge</span>
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop Trash Table (>= 1024px) */}
+                <div className="hidden lg:block overflow-hidden rounded-2xl border bg-card shadow-soft">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
                       <tr>
-                        <td colSpan={5} className="px-5 py-14 text-center text-muted-foreground">
-                          <CheckCircle2 className="size-8 mx-auto mb-2 text-emerald-500/60" />
-                          <p className="font-bold text-foreground text-sm">Trash is completely empty</p>
-                          <p className="text-xs text-muted-foreground mt-1">
-                            No deleted accounts or restaurants currently pending purge.
-                          </p>
-                        </td>
+                        <th className="px-5 py-3">Account &amp; Contact</th>
+                        <th className="px-5 py-3">Associated Restaurant</th>
+                        <th className="px-5 py-3">Moved to Trash</th>
+                        <th className="px-5 py-3">Auto Purge In</th>
+                        <th className="px-5 py-3 text-right">Actions</th>
                       </tr>
-                    ) : (
-                      trashItems.map((item) => (
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {trashItems.map((item) => (
                         <tr key={item.id} className="hover:bg-muted/20 transition-colors">
                           <td className="px-5 py-4">
                             <div className="flex items-center gap-3">
@@ -6282,12 +6395,12 @@ function AdminPage() {
                             </div>
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </div>
         )}
 

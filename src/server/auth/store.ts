@@ -91,10 +91,11 @@ export const userStore = {
       try {
         const u = await prisma.user.findUnique({
           where: { email: normalized },
-          select: { id: true, isVerified: true, fullName: true },
+          select: { id: true, isVerified: true, fullName: true, deletedAt: true },
         });
-        const result = u
-          ? { exists: true, isVerified: u.isVerified, fullName: u.fullName }
+        const isActiveUser = Boolean(u && !u.deletedAt);
+        const result = isActiveUser
+          ? { exists: true, isVerified: u!.isVerified, fullName: u!.fullName }
           : { exists: false, isVerified: false, fullName: null };
 
         // Cache for 3 minutes
@@ -106,8 +107,9 @@ export const userStore = {
     }
 
     const dev = devUsers.get(normalized);
-    const result = dev
-      ? { exists: true, isVerified: dev.isVerified, fullName: dev.fullName }
+    const isActiveDev = Boolean(dev && !dev.deletedAt);
+    const result = isActiveDev
+      ? { exists: true, isVerified: dev!.isVerified, fullName: dev!.fullName }
       : { exists: false, isVerified: false, fullName: null };
     emailCheckFastCache.set(normalized, { ...result, expiresAt: now + 3 * 60 * 1000 });
     return result;
@@ -226,6 +228,7 @@ export const userStore = {
       try {
         const u = await prisma.user.findFirst({
           where: {
+            deletedAt: null,
             OR: [
               { phone: with91 },
               { phone: tenDigits },
@@ -260,7 +263,7 @@ export const userStore = {
       }
     }
     for (const u of devUsers.values()) {
-      if (u.phone && (u.phone.includes(tenDigits) || u.phone.replace(/\D/g, "").includes(tenDigits))) {
+      if (!u.deletedAt && u.phone && (u.phone.includes(tenDigits) || u.phone.replace(/\D/g, "").includes(tenDigits))) {
         return u;
       }
     }
@@ -518,15 +521,17 @@ export const userStore = {
     const now = new Date();
     if (isPrismaAvailable()) {
       try {
-        await prisma.user.update({
+        const u = await prisma.user.update({
           where: { id: userId },
           data: { deletedAt: now },
+          select: { email: true },
         });
         await prisma.restaurant.updateMany({
           where: { ownerId: userId },
           data: { deletedAt: now, isActive: false },
         });
         await prisma.session.deleteMany({ where: { userId } }).catch(() => {});
+        if (u?.email) emailCheckFastCache.delete(u.email.toLowerCase().trim());
         return true;
       } catch {
         return false;
@@ -545,14 +550,16 @@ export const userStore = {
   async restore(userId: string): Promise<boolean> {
     if (isPrismaAvailable()) {
       try {
-        await prisma.user.update({
+        const u = await prisma.user.update({
           where: { id: userId },
           data: { deletedAt: null },
+          select: { email: true },
         });
         await prisma.restaurant.updateMany({
           where: { ownerId: userId },
           data: { deletedAt: null, isActive: true },
         });
+        if (u?.email) emailCheckFastCache.delete(u.email.toLowerCase().trim());
         return true;
       } catch {
         return false;
@@ -571,12 +578,17 @@ export const userStore = {
   async purge(userId: string): Promise<boolean> {
     if (isPrismaAvailable()) {
       try {
+        const target = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { email: true },
+        });
         const userRests = await prisma.restaurant.findMany({ where: { ownerId: userId } });
         for (const r of userRests) {
           await prisma.restaurant.delete({ where: { id: r.id } }).catch(() => {});
         }
         await prisma.session.deleteMany({ where: { userId } }).catch(() => {});
         await prisma.user.delete({ where: { id: userId } });
+        if (target?.email) emailCheckFastCache.delete(target.email.toLowerCase().trim());
         return true;
       } catch {
         return false;

@@ -18,6 +18,7 @@ import { sanitizePublicRole, type UserRole } from "./rbac";
 import { sanitizeUrl, sanitizeText } from "../security/sanitize";
 import { slugify } from "../../lib/config";
 import { invalidatePublicMenuCache, invalidateUserRestaurantCache } from "../restaurant/service";
+import { invalidateSitemapCache } from "../seo/sitemap";
 
 export interface ServiceResult<T = unknown> {
   success: boolean;
@@ -263,6 +264,22 @@ export async function verifyUserOtp(params: {
 
   if (type === "SIGNUP") {
     let user = await userStore.findByEmail(normalized);
+
+    // Allow soft-deleted accounts in Trash to re-register fresh upon verified OTP.
+    if (user && user.deletedAt) {
+      if (Boolean(process.env["DATABASE_URL"])) {
+        const oldRests = await prisma.restaurant
+          .findMany({ where: { ownerId: user.id }, select: { slug: true } })
+          .catch(() => []);
+        for (const r of oldRests) {
+          invalidatePublicMenuCache(r.slug);
+        }
+        invalidateUserRestaurantCache(user.id);
+      }
+      await userStore.purge(user.id);
+      invalidateSitemapCache();
+      user = null;
+    }
 
     if (!user) {
       // Find from pending registrations

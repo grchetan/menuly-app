@@ -8,6 +8,9 @@ import {
 } from "./security";
 import { checkRateLimit, AuthRateLimits } from "./rate-limiter";
 import { notifyAdminNewUserRegistration } from "../whatsapp/sender";
+import { prisma } from "../db";
+import { invalidatePublicMenuCache, invalidateUserRestaurantCache } from "../restaurant/service";
+import { invalidateSitemapCache } from "../seo/sitemap";
 
 export interface GoogleUserPayload {
   email: string;
@@ -231,16 +234,7 @@ export async function handleGoogleAuth(params: {
   let user = await userStore.findByEmail(rawEmail);
 
   if (user) {
-    // Check if account has been deleted (soft-deleted into Trash)
-    if (user.deletedAt) {
-      return {
-        success: false,
-        status: 403,
-        error: "Menuly Official: Your account has been deleted by administration.",
-      };
-    }
-
-    // Check if account has been suspended / banned
+    // Check if account has been suspended / banned (remains strictly blocked)
     if (user.isBanned) {
       return {
         success: false,
@@ -251,6 +245,30 @@ export async function handleGoogleAuth(params: {
       };
     }
 
+    // If account was soft-deleted (moved to Trash), purge the old trashed record so the user
+    // can cleanly re-register fresh with Google without getting blocked.
+    if (user.deletedAt) {
+      if (Boolean(process.env["DATABASE_URL"])) {
+        try {
+          const oldRests = await prisma.restaurant.findMany({
+            where: { ownerId: user.id },
+            select: { slug: true },
+          });
+          for (const r of oldRests) {
+            invalidatePublicMenuCache(r.slug);
+          }
+          invalidateUserRestaurantCache(user.id);
+        } catch {
+          // Non-fatal cache cleanup
+        }
+      }
+      await userStore.purge(user.id);
+      invalidateSitemapCache();
+      user = null;
+    }
+  }
+
+  if (user) {
     // Since Google verified the email, ensure user is marked as verified
     if (!user.isVerified) {
       const updated = await userStore.update(user.id, { isVerified: true });

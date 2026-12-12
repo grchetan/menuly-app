@@ -1413,6 +1413,12 @@ export async function getPublicRestaurantMenu(slug: string, tableNumber?: string
   const restaurant = await prisma.restaurant.findUnique({
     where: { slug: cleanSlug },
     include: {
+      owner: {
+        select: {
+          deletedAt: true,
+          isBanned: true,
+        },
+      },
       categories: {
         orderBy: { position: "asc" },
       },
@@ -1422,7 +1428,13 @@ export async function getPublicRestaurantMenu(slug: string, tableNumber?: string
     },
   });
 
-  if (!restaurant || !restaurant.isActive || restaurant.deletedAt) {
+  if (
+    !restaurant ||
+    !restaurant.isActive ||
+    restaurant.deletedAt ||
+    restaurant.owner?.deletedAt ||
+    restaurant.owner?.isBanned
+  ) {
     return null;
   }
 
@@ -1492,7 +1504,10 @@ export async function getPublicRestaurantMenu(slug: string, tableNumber?: string
 
 export async function getAllRestaurantsForAdmin() {
   const restaurants = await prisma.restaurant.findMany({
-    where: { deletedAt: null },
+    where: {
+      deletedAt: null,
+      OR: [{ ownerId: null }, { owner: { is: { deletedAt: null } } }],
+    },
     include: {
       owner: {
         select: {

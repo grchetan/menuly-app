@@ -52,7 +52,11 @@ export async function generateDynamicSitemapXml(baseUrl = BASE_SITE_URL): Promis
 
   try {
     const restaurants = await prisma.restaurant.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        deletedAt: null,
+        OR: [{ ownerId: null }, { owner: { is: { deletedAt: null, isBanned: false } } }],
+      },
       select: { slug: true, updatedAt: true },
       orderBy: { updatedAt: "desc" },
       take: 1000,

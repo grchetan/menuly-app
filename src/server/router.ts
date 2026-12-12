@@ -46,7 +46,10 @@ import {
   bulkCreateTablesForRestaurant,
   getEffectiveStarterPresets,
   saveStarterPresets,
+  invalidatePublicMenuCache,
+  invalidateUserRestaurantCache,
 } from "./restaurant/service";
+import { invalidateSitemapCache } from "./seo/sitemap";
 import {
   getCommunityRestaurants,
   getCommunityRestaurantBySlug,
@@ -2071,6 +2074,10 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
           return json({ error: "You cannot delete your own logged-in admin account." }, 403);
         }
 
+        const ownerRestaurants = await prisma.restaurant.findMany({
+          where: { ownerId: body.userId },
+          select: { id: true, slug: true },
+        });
         const now = new Date();
         // Move user & restaurant to Trash (Soft Delete)
         await prisma.user.update({
@@ -2083,6 +2090,11 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         });
         await prisma.session.deleteMany({ where: { userId: body.userId } }).catch(() => {});
         userStore.invalidateEmailCache(target.email);
+        for (const r of ownerRestaurants) {
+          invalidatePublicMenuCache(r.slug);
+        }
+        invalidateUserRestaurantCache(body.userId);
+        invalidateSitemapCache();
 
         return json({
           success: true,
@@ -2220,10 +2232,15 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
             const rests = await prisma.restaurant.findMany({ where: { ownerId: exp.id } });
             for (const r of rests) {
               await prisma.restaurant.delete({ where: { id: r.id } }).catch(() => {});
+              invalidatePublicMenuCache(r.slug);
             }
             await prisma.session.deleteMany({ where: { userId: exp.id } }).catch(() => {});
             await prisma.user.delete({ where: { id: exp.id } }).catch(() => {});
             userStore.invalidateEmailCache(exp.email);
+            invalidateUserRestaurantCache(exp.id);
+          }
+          if (expiredUsers.length > 0) {
+            invalidateSitemapCache();
           }
         } catch (e) {
           console.warn("[Trash Auto-Purge Exception]:", e);
@@ -2275,6 +2292,10 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         const target = await prisma.user.findUnique({ where: { id: body.userId } });
         if (!target) return json({ error: "User not found in database" }, 404);
 
+        const ownerRestaurants = await prisma.restaurant.findMany({
+          where: { ownerId: body.userId },
+          select: { id: true, slug: true },
+        });
         await prisma.user.update({
           where: { id: body.userId },
           data: { deletedAt: null },
@@ -2284,6 +2305,11 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
           data: { deletedAt: null, isActive: true },
         });
         userStore.invalidateEmailCache(target.email);
+        for (const r of ownerRestaurants) {
+          invalidatePublicMenuCache(r.slug);
+        }
+        invalidateUserRestaurantCache(body.userId);
+        invalidateSitemapCache();
 
         return json({ success: true, message: "User account and restaurant restored successfully." });
       }
@@ -2307,10 +2333,13 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         const rests = await prisma.restaurant.findMany({ where: { ownerId: body.userId } });
         for (const r of rests) {
           await prisma.restaurant.delete({ where: { id: r.id } }).catch(() => {});
+          invalidatePublicMenuCache(r.slug);
         }
         await prisma.session.deleteMany({ where: { userId: body.userId } }).catch(() => {});
         await prisma.user.delete({ where: { id: body.userId } });
         userStore.invalidateEmailCache(target.email);
+        invalidateUserRestaurantCache(body.userId);
+        invalidateSitemapCache();
 
         return json({ success: true, message: "User permanently purged from database." });
       }
@@ -2329,6 +2358,11 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         if (!target) return json({ error: "Restaurant not found" }, 404);
 
         await prisma.restaurant.delete({ where: { id: body.id } });
+        invalidatePublicMenuCache(target.slug);
+        if (target.ownerId) {
+          invalidateUserRestaurantCache(target.ownerId);
+        }
+        invalidateSitemapCache();
         return json({ success: true, message: "Restaurant deleted successfully" });
       }
 
