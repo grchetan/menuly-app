@@ -146,6 +146,7 @@ export type AdminRestaurant = {
   phone: string;
   whatsapp?: string;
   address?: string;
+  directionsUrl?: string;
   city: string;
   hours?: string;
   dishCount: number;
@@ -179,6 +180,36 @@ export type AdminUser = {
   lastLoginMethod: string | null;
   joinedDate: string;
 };
+
+function mapAdminUserRecord(u: any): AdminUser {
+  return {
+    id: u.id,
+    name: u.fullName?.trim() || u.email.split("@")[0],
+    email: u.email,
+    phone: u.phone || "",
+    restaurantName:
+      u.role === "SUPER_ADMIN"
+        ? "Platform Administration"
+        : u.restaurant?.name?.trim() || u.restaurantName?.trim() || "No Restaurant Set",
+    restaurantSlug: u.role === "SUPER_ADMIN" ? "" : u.restaurant?.slug || "",
+    dishCount: u.restaurant?.dishCount ?? 0,
+    categoryCount: u.restaurant?.categoryCount ?? 0,
+    qrScans: u.restaurant?.qrScans ?? 0,
+    plan: (u.restaurant?.planSlug as AdminUser["plan"]) || "starter",
+    role: u.role === "SUPER_ADMIN" ? "super_admin" : "owner",
+    status: u.isBanned ? "suspended" : "active",
+    isBanned: Boolean(u.isBanned),
+    banReason: u.banReason || null,
+    loginCount: u.loginCount ?? 0,
+    lastLoginAt: u.lastLoginAt ?? null,
+    lastLoginMethod: u.lastLoginMethod ?? null,
+    joinedDate: new Date(u.createdAt).toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }),
+  };
+}
 
 export type AdminLoginLog = {
   id: string;
@@ -521,6 +552,7 @@ function AdminPage() {
   const [feedbacks, setFeedbacks] = useState<CustomerFeedbackItem[]>([]);
   const [feedbackStats, setFeedbackStats] = useState<FeedbackStats | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [userSearchQuery, setUserSearchQuery] = useState("");
   const [ticketFilter, setTicketFilter] = useState<"all" | "open" | "in_progress" | "resolved">("all");
   const [feedbackRatingFilter, setFeedbackRatingFilter] = useState<"all" | "5" | "4" | "3" | "1-2">("all");
   const [feedbackTopicFilter, setFeedbackTopicFilter] = useState<string>("all");
@@ -710,54 +742,65 @@ function AdminPage() {
 
     Promise.all([
       fetch("/api/admin/users", {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       }).then((res) => res.json()),
       fetch("/api/admin/restaurants", {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       }).then((res) => res.json()),
       fetch("/api/admin/tickets", {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       }).then((res) => res.json()),
-      fetch("/api/platform/settings").then((res) => res.json()),
+      fetch("/api/platform/settings", { cache: "no-store" }).then((res) => res.json()),
       fetch("/api/admin/feedbacks", {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       })
         .then((res) => res.json())
         .catch(() => ({ success: false })),
       fetch(`/api/admin/analytics?period=${analyticsPeriod}`, {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       })
         .then((res) => res.json())
         .catch(() => ({ success: false })),
-      fetch("/api/starter-presets")
+      fetch("/api/starter-presets", { cache: "no-store" })
         .then((res) => res.json())
         .catch(() => ({ success: false })),
       fetch("/api/admin/pending-signups", {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       })
         .then((res) => res.json())
         .catch(() => ({ success: false })),
       fetch("/api/admin/trash", {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       })
         .then((res) => res.json())
         .catch(() => ({ success: false })),
       fetch("/api/admin/shop/products", {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       })
         .then((res) => res.json())
         .catch(() => ({ success: false })),
       fetch("/api/admin/shop/orders", {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       })
         .then((res) => res.json())
         .catch(() => ({ success: false })),
       fetch("/api/admin/shop/payments", {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       })
         .then((res) => res.json())
         .catch(() => ({ success: false })),
       fetch("/api/admin/login-logs", {
+        cache: "no-store",
         headers: { Authorization: `Bearer ${token}` },
       })
         .then((res) => res.json())
@@ -803,34 +846,7 @@ function AdminPage() {
           setSettings(settingsData.settings);
         }
         if (userData?.success && userData.users) {
-          const mappedUsers: AdminUser[] = userData.users.map((u: any) => ({
-            id: u.id,
-            name: u.fullName || u.email.split("@")[0],
-            email: u.email,
-            phone: u.phone || "",
-            restaurantName:
-              u.role === "SUPER_ADMIN"
-                ? "Platform Administration"
-                : u.restaurant?.name || u.restaurantName || "No Restaurant Set",
-            restaurantSlug: u.role === "SUPER_ADMIN" ? "" : u.restaurant?.slug || "",
-            dishCount: u.restaurant?.dishCount ?? 0,
-            categoryCount: u.restaurant?.categoryCount ?? 0,
-            qrScans: u.restaurant?.qrScans ?? 0,
-            plan: (u.restaurant?.planSlug as AdminUser["plan"]) || "starter",
-            role: u.role === "SUPER_ADMIN" ? "super_admin" : "owner",
-            status: u.isBanned ? "suspended" : "active",
-            isBanned: Boolean(u.isBanned),
-            banReason: u.banReason || null,
-            loginCount: u.loginCount ?? 0,
-            lastLoginAt: u.lastLoginAt ?? null,
-            lastLoginMethod: u.lastLoginMethod ?? null,
-            joinedDate: new Date(u.createdAt).toLocaleDateString("en-IN", {
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-            }),
-          }));
-          setUsers(mappedUsers);
+          setUsers(userData.users.map(mapAdminUserRecord));
         }
 
         if (restData?.success && restData.restaurants) {
@@ -865,6 +881,41 @@ function AdminPage() {
       refetchAdminData();
     }
   }, [isAdminAuth, refetchAdminData]);
+
+  // Keep owner/restaurant changes synced live when returning to Admin tab or switching back
+  useEffect(() => {
+    if (!isAdminAuth || typeof window === "undefined") return;
+    let lastRefresh = Date.now();
+    const syncLatestUsersAndRestaurants = () => {
+      if (Date.now() - lastRefresh < 4000) return;
+      lastRefresh = Date.now();
+      const token = localStorage.getItem("menuly_token");
+      if (!token) return;
+      Promise.all([
+        fetch("/api/admin/users", { cache: "no-store", headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json()),
+        fetch("/api/admin/restaurants", { cache: "no-store", headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json()),
+      ])
+        .then(([userData, restData]) => {
+          if (userData?.success && Array.isArray(userData.users)) {
+            setUsers(userData.users.map(mapAdminUserRecord));
+          }
+          if (restData?.success && Array.isArray(restData.restaurants)) {
+            setRestaurants(restData.restaurants);
+          }
+        })
+        .catch(() => {});
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") syncLatestUsersAndRestaurants();
+    };
+    window.addEventListener("focus", syncLatestUsersAndRestaurants);
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      window.removeEventListener("focus", syncLatestUsersAndRestaurants);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [isAdminAuth]);
 
   const loadAnalyticsData = async (period = analyticsPeriod) => {
     const token = typeof window !== "undefined" ? localStorage.getItem("menuly_token") : null;
@@ -1323,42 +1374,16 @@ function AdminPage() {
       setTrashItems((prev) => prev.filter((t) => t.id !== userId));
 
       // Refresh users and restaurants list
-      fetch("/api/admin/users", { headers: { Authorization: `Bearer ${token}` } })
+      fetch("/api/admin/users", { cache: "no-store", headers: { Authorization: `Bearer ${token}` } })
         .then((r) => r.json())
         .then((d) => {
           if (d.success && Array.isArray(d.users)) {
-            setUsers(
-              d.users.map((u: any) => ({
-                id: u.id,
-                name: u.fullName || u.email.split("@")[0],
-                email: u.email,
-                phone: u.phone || "",
-                restaurantName:
-                  u.role === "SUPER_ADMIN" ? "Platform Administration" : u.restaurant?.name || u.restaurantName || "No Restaurant Set",
-                restaurantSlug: u.role === "SUPER_ADMIN" ? "" : u.restaurant?.slug || "",
-                dishCount: u.restaurant?.dishCount ?? 0,
-                categoryCount: u.restaurant?.categoryCount ?? 0,
-                qrScans: u.restaurant?.qrScans ?? 0,
-                plan: (u.restaurant?.planSlug as AdminUser["plan"]) || "starter",
-                role: u.role === "SUPER_ADMIN" ? "super_admin" : "owner",
-                status: u.isBanned ? "suspended" : "active",
-                isBanned: Boolean(u.isBanned),
-                banReason: u.banReason || null,
-                loginCount: u.loginCount ?? 0,
-                lastLoginAt: u.lastLoginAt ?? null,
-                lastLoginMethod: u.lastLoginMethod ?? null,
-                joinedDate: new Date(u.createdAt).toLocaleDateString("en-IN", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                }),
-              }))
-            );
+            setUsers(d.users.map(mapAdminUserRecord));
           }
         })
         .catch(() => {});
 
-      fetch("/api/admin/restaurants", { headers: { Authorization: `Bearer ${token}` } })
+      fetch("/api/admin/restaurants", { cache: "no-store", headers: { Authorization: `Bearer ${token}` } })
         .then((r) => r.json())
         .then((d) => {
           if (d.success && Array.isArray(d.restaurants)) {
@@ -1783,13 +1808,18 @@ function AdminPage() {
     }
   };
 
-  const filteredRestaurants = restaurants.filter(
-    (r) =>
-      r.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      r.slug.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      r.ownerEmail.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      r.city.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredRestaurants = restaurants.filter((r) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      r.name.toLowerCase().includes(q) ||
+      r.slug.toLowerCase().includes(q) ||
+      r.ownerName.toLowerCase().includes(q) ||
+      r.ownerEmail.toLowerCase().includes(q) ||
+      r.phone.toLowerCase().includes(q) ||
+      r.city.toLowerCase().includes(q)
+    );
+  });
 
   const filteredTickets = tickets.filter((t) => {
     if (ticketFilter !== "all" && t.status !== ticketFilter) return false;
@@ -1993,17 +2023,17 @@ function AdminPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-3 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8 animate-rise">
+      <main className="mx-auto max-w-7xl px-3 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-8 animate-rise">
         {/* Page Title & Quick Actions */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b pb-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b pb-5 sm:pb-6">
           <div>
-            <h1 className="font-display text-3xl font-extrabold tracking-tight">Executive Dashboard</h1>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">Executive Dashboard</h1>
+            <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
               Monitor active restaurants, track weekly QR scans, and solve restaurant support inquiries.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -3362,159 +3392,256 @@ function AdminPage() {
         )}
 
         {/* TAB 3: RESTAURANT DIRECTORY */}
-        {activeTab === "restaurants" && (
-          <div className="space-y-4">
-            <div className="relative w-full sm:w-80">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-              <Input
-                className="pl-9 bg-card"
-                placeholder="Search restaurants by name, city, phone..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
+        {activeTab === "restaurants" && (() => {
+          const renderRestaurantActions = (res: AdminRestaurant, mobile = false) => (
+            <div className={cn("flex flex-wrap items-center gap-1.5", mobile ? "justify-start pt-2 border-t border-border/50" : "justify-end")}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setInspectingRestaurant(res)}
+                className="text-xs h-7 px-2.5 font-bold gap-1 bg-primary/5 hover:bg-primary/10 text-primary border-primary/20 cursor-pointer"
+                title="View Owner Profile, Restaurant Name, Email, Phone & A-to-Z Data"
+              >
+                <Users className="size-3" /> Owner Info
+              </Button>
+
+              {res.phone ? (
+                <a
+                  href={`https://wa.me/${res.phone.replace(/[^0-9]/g, "")}?text=Hello%20${encodeURIComponent(
+                    res.name
+                  )},%20this%20is%20Menuly%20Support:`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex size-7 items-center justify-center rounded-lg bg-veg/10 text-veg hover:bg-veg hover:text-white transition-colors"
+                  title="Chat on WhatsApp"
+                >
+                  <MessageCircle className="size-3.5" />
+                </a>
+              ) : (
+                <a
+                  href={`mailto:${res.ownerEmail}?subject=${encodeURIComponent(`Menuly Support for ${res.name}`)}`}
+                  className="inline-flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
+                  title="Email Owner"
+                >
+                  <Mail className="size-3.5" />
+                </a>
+              )}
+
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => toggleRestaurantStatus(res.id)}
+                className="text-xs h-7 px-2.5 cursor-pointer"
+              >
+                {res.status === "active" ? "Suspend" : "Activate"}
+              </Button>
+
+              <Button size="sm" asChild className="text-xs h-7 px-2.5 gap-1">
+                <a href={`/menu/${res.slug}`} target="_blank" rel="noreferrer">
+                  <Eye className="size-3.5" /> View
+                </a>
+              </Button>
+
+              {isMasterAdmin && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="size-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                  onClick={() => setRestaurantToDelete(res)}
+                  title="Delete Restaurant"
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              )}
             </div>
+          );
 
-            <div className="rounded-2xl border bg-card shadow-soft overflow-x-auto">
-              <table className="w-full min-w-[620px] text-left text-sm">
-                <thead className="bg-muted/40 text-xs font-bold uppercase tracking-wider text-muted-foreground border-b">
-                  <tr>
-                    <th className="px-5 py-3.5">Restaurant</th>
-                    <th className="px-5 py-3.5">Owner & City</th>
-                    <th className="px-5 py-3.5">Dishes</th>
-                    <th className="px-5 py-3.5">QR Scans</th>
-                    <th className="px-5 py-3.5">Status</th>
-                    <th className="px-5 py-3.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {filteredRestaurants.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-5 py-14 text-center text-muted-foreground">
-                        <Store className="size-8 mx-auto mb-2 text-muted-foreground/40" />
-                        <p className="font-bold text-foreground text-sm">No restaurants found</p>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          When restaurant owners create their menus, they will appear here live.
-                        </p>
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredRestaurants.map((res) => (
-                    <tr key={res.id} className="hover:bg-muted/10 transition-colors">
-                      <td className="px-5 py-4 font-bold text-foreground">
-                        <div>{res.name}</div>
-                        <a
-                          href={`/menu/${res.slug}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs font-normal text-primary hover:underline flex items-center gap-1 mt-0.5"
-                        >
-                          /menu/{res.slug} <ExternalLink className="size-2.5" />
-                        </a>
-                      </td>
+          return (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-bold font-display text-foreground">
+                    All Restaurants &amp; Outlets ({filteredRestaurants.length})
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Live restaurant names, linked owners, menu items &amp; scan counts
+                  </p>
+                </div>
+                <div className="relative w-full sm:w-80">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                  <Input
+                    className="pl-9 bg-card"
+                    placeholder="Search restaurant, owner, city, phone..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                  />
+                </div>
+              </div>
 
-                      <td
-                        className="px-5 py-4 text-muted-foreground text-xs cursor-pointer hover:bg-primary/5 transition-colors group"
-                        onClick={() => setInspectingRestaurant(res)}
-                        title="Click to view full A-to-Z owner profile & contact details"
-                      >
-                        <div className="font-semibold text-foreground group-hover:text-primary transition-colors flex items-center gap-1.5">
-                          <span>{res.ownerName}</span>
-                          <span className="text-[10px] font-mono text-primary font-bold bg-primary/10 px-1.5 py-0.5 rounded-md">
-                            A-Z Data
+              {filteredRestaurants.length === 0 ? (
+                <div className="rounded-2xl border bg-card px-5 py-14 text-center text-muted-foreground shadow-soft">
+                  <Store className="size-8 mx-auto mb-2 text-muted-foreground/40" />
+                  <p className="font-bold text-foreground text-sm">No restaurants found</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    When restaurant owners create their menus, they will appear here live.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {/* Mobile & Tablet Card Grid (Zero Horizontal Scrolling) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:hidden">
+                    {filteredRestaurants.map((res) => (
+                      <div key={res.id} className="rounded-2xl border bg-card p-4 shadow-xs space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
+                              <Store className="size-3 shrink-0" /> Restaurant
+                            </p>
+                            <h3 className="font-bold text-sm text-foreground truncate">{res.name}</h3>
+                            <a
+                              href={`/menu/${res.slug}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-xs text-primary hover:underline inline-flex items-center gap-1 mt-0.5 font-mono truncate max-w-full"
+                            >
+                              /menu/{res.slug} <ExternalLink className="size-2.5 shrink-0" />
+                            </a>
+                          </div>
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase",
+                              res.status === "active"
+                                ? "bg-veg/10 text-veg"
+                                : res.status === "setup"
+                                ? "bg-accent/20 text-accent-foreground"
+                                : "bg-destructive/10 text-destructive"
+                            )}
+                          >
+                            {res.status}
                           </span>
                         </div>
-                        <div className="text-[11px] text-muted-foreground mt-0.5 max-w-[180px] truncate" title={res.ownerEmail}>
-                          {res.ownerEmail}
-                        </div>
-                        <div className="text-[11px] font-mono text-foreground font-medium">
-                          {res.phone || "No phone"}
-                        </div>
-                      </td>
 
-                      <td className="px-5 py-4 font-semibold text-foreground">
-                        {res.dishCount} dishes ({res.categoryCount} cats)
-                      </td>
-
-                      <td className="px-5 py-4 font-extrabold text-primary">
-                        {res.qrScans.toLocaleString()}
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <span
-                          className={cn(
-                            "rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase",
-                            res.status === "active"
-                              ? "bg-veg/10 text-veg"
-                              : res.status === "setup"
-                              ? "bg-accent/20 text-accent-foreground"
-                              : "bg-destructive/10 text-destructive"
-                          )}
+                        <div
+                          onClick={() => setInspectingRestaurant(res)}
+                          className="rounded-xl border border-border/60 bg-muted/20 p-2.5 space-y-1 cursor-pointer hover:bg-primary/5 transition-colors"
                         >
-                          {res.status}
-                        </span>
-                      </td>
-
-                      <td className="px-5 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          {/* Owner Profile A to Z Dialog Trigger */}
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setInspectingRestaurant(res)}
-                            className="text-xs h-7 font-bold gap-1 bg-primary/5 hover:bg-primary/10 text-primary border-primary/20"
-                            title="View Owner Profile, Email, Phone & A-to-Z Data"
-                          >
-                            <Users className="size-3" /> Owner Info
-                          </Button>
-
-                          {/* Direct WhatsApp Contact */}
-                          <a
-                            href={`https://wa.me/${res.phone}?text=Hello%20${encodeURIComponent(
-                              res.name
-                            )},%20this%20is%20Menuly%20Support:`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex size-7 items-center justify-center rounded-lg bg-veg/10 text-veg hover:bg-veg hover:text-white transition-colors"
-                            title="Chat on WhatsApp"
-                          >
-                            <MessageCircle className="size-3.5" />
-                          </a>
-
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => toggleRestaurantStatus(res.id)}
-                            className="text-xs h-7"
-                          >
-                            {res.status === "active" ? "Suspend" : "Activate"}
-                          </Button>
-
-                          <Button size="sm" asChild className="text-xs h-7 gap-1">
-                            <a href={`/menu/${res.slug}`} target="_blank" rel="noreferrer">
-                              <Eye className="size-3.5" /> View
-                            </a>
-                          </Button>
-
-                          {isMasterAdmin && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="size-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                              onClick={() => setRestaurantToDelete(res)}
-                              title="Delete Restaurant"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </Button>
-                          )}
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-foreground flex items-center gap-1 truncate">
+                              <User className="size-3 text-primary shrink-0" />
+                              Owner: {res.ownerName}
+                            </span>
+                            <span className="text-[10px] font-mono text-primary font-bold bg-primary/10 px-1.5 py-0.5 rounded shrink-0">
+                              A-Z Data
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground truncate">{res.ownerEmail}</p>
+                          <p className="text-[11px] font-mono text-foreground">{res.phone || "No phone linked"}</p>
                         </div>
-                      </td>
-                    </tr>
-                  )))}
-                </tbody>
-              </table>
+
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-foreground">
+                            {res.dishCount} dishes ({res.categoryCount} cats)
+                          </span>
+                          <span className="font-extrabold text-primary">
+                            {res.qrScans.toLocaleString()} scans
+                          </span>
+                        </div>
+
+                        {renderRestaurantActions(res, true)}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Full-Width Non-Clipping Table */}
+                  <div className="hidden lg:block rounded-2xl border bg-card shadow-soft overflow-hidden">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-muted/40 text-xs font-bold uppercase tracking-wider text-muted-foreground border-b">
+                        <tr>
+                          <th className="px-4 py-3.5">Restaurant &amp; Owner</th>
+                          <th className="px-4 py-3.5">Contact &amp; City</th>
+                          <th className="px-4 py-3.5">Menu &amp; Scans</th>
+                          <th className="px-4 py-3.5">Status</th>
+                          <th className="px-4 py-3.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/60">
+                        {filteredRestaurants.map((res) => (
+                          <tr key={res.id} className="hover:bg-muted/10 transition-colors">
+                            <td className="px-4 py-3.5 max-w-[260px]">
+                              <div className="font-bold text-foreground flex items-center gap-1.5 truncate">
+                                <Store className="size-3.5 text-primary shrink-0" />
+                                <span className="truncate" title={res.name}>{res.name}</span>
+                              </div>
+                              <div className="text-xs font-semibold text-muted-foreground mt-0.5 flex items-center gap-1 truncate">
+                                <User className="size-3 text-muted-foreground shrink-0" />
+                                <span className="truncate">Owner: <strong className="text-foreground">{res.ownerName}</strong></span>
+                              </div>
+                              <a
+                                href={`/menu/${res.slug}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[11px] font-mono text-primary hover:underline inline-flex items-center gap-1 mt-0.5 truncate max-w-full"
+                              >
+                                /menu/{res.slug} <ExternalLink className="size-2.5 shrink-0" />
+                              </a>
+                            </td>
+
+                            <td
+                              className="px-4 py-3.5 text-muted-foreground text-xs cursor-pointer hover:bg-primary/5 transition-colors group max-w-[230px]"
+                              onClick={() => setInspectingRestaurant(res)}
+                              title="Click to view full A-to-Z owner profile & contact details"
+                            >
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate font-medium text-foreground" title={res.ownerEmail}>
+                                  {res.ownerEmail}
+                                </span>
+                                <span className="text-[10px] font-mono text-primary font-bold bg-primary/10 px-1.5 py-0.5 rounded shrink-0">
+                                  A-Z
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-mono text-foreground font-medium mt-0.5">
+                                {res.phone || "No phone"}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground truncate">{res.city || "India"}</div>
+                            </td>
+
+                            <td className="px-4 py-3.5 text-xs whitespace-nowrap">
+                              <div className="font-semibold text-foreground">
+                                {res.dishCount} dishes ({res.categoryCount} cats)
+                              </div>
+                              <div className="font-extrabold text-primary mt-0.5">
+                                {res.qrScans.toLocaleString()} scans
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-3.5 whitespace-nowrap">
+                              <span
+                                className={cn(
+                                  "rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase",
+                                  res.status === "active"
+                                    ? "bg-veg/10 text-veg"
+                                    : res.status === "setup"
+                                    ? "bg-accent/20 text-accent-foreground"
+                                    : "bg-destructive/10 text-destructive"
+                                )}
+                              >
+                                {res.status}
+                              </span>
+                            </td>
+
+                            <td className="px-4 py-3.5 text-right">
+                              {renderRestaurantActions(res)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* TAB: PLANS & SUBSCRIPTIONS */}
         {activeTab === "plans" && (
@@ -3616,413 +3743,676 @@ function AdminPage() {
         )}
 
         {/* TAB: USERS & RESTAURANT OWNERS */}
-        {activeTab === "users" && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b pb-4">
-              <div>
-                <h2 className="text-xl font-bold font-display text-foreground">Platform Users & Owners</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Manage registered accounts, assigned restaurants, and admin privileges
-                </p>
-              </div>
+        {activeTab === "users" && (() => {
+          const openUserDossier = (u: AdminUser) => {
+            const matched = restaurants.find(
+              (r) =>
+                r.ownerEmail.toLowerCase() === u.email.toLowerCase() ||
+                (u.restaurantSlug && r.slug === u.restaurantSlug)
+            );
+            if (matched) {
+              setInspectingRestaurant(matched);
+              return;
+            }
+            setInspectingRestaurant({
+              id: u.id,
+              name: u.restaurantName,
+              slug: u.restaurantSlug || "pending-setup",
+              ownerName: u.name,
+              ownerEmail: u.email,
+              phone: u.phone || "",
+              city: "India",
+              dishCount: u.dishCount,
+              categoryCount: u.categoryCount,
+              plan: u.plan,
+              status: u.status,
+              qrScans: u.qrScans,
+              joinedDate: u.joinedDate,
+            });
+          };
 
-              {/* Role & Engagement Filters */}
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                {(["all", "owner", "empty_menu", "no_phone", "super_admin", "pending", "login_logs"] as const).map((r) => (
-                  <button
-                    key={r}
-                    onClick={() => setUserRoleFilter(r)}
-                    className={cn(
-                      "shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5",
-                      userRoleFilter === r
-                        ? "bg-primary text-primary-foreground shadow-xs"
-                        : "bg-secondary text-foreground hover:bg-secondary/80"
-                    )}
-                  >
-                    {r === "all" ? (
-                      `All Users (${users.length})`
-                    ) : r === "owner" ? (
-                      `Owners (${users.filter((u) => u.role === "owner").length})`
-                    ) : r === "empty_menu" ? (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-1.5 rounded-full bg-rose-500" />
-                        Empty Menus ({users.filter((u) => u.role === "owner" && u.dishCount === 0).length})
-                      </span>
-                    ) : r === "no_phone" ? (
-                      `No Phone (${users.filter((u) => !u.phone).length})`
-                    ) : r === "super_admin" ? (
-                      `Super Admins (${users.filter((u) => u.role === "super_admin").length})`
-                    ) : r === "login_logs" ? (
-                      <span className="flex items-center gap-1.5">
-                        <Activity className="size-3.5" />
-                        Login History ({loginLogs.length})
-                      </span>
-                    ) : (
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
-                        Pending OTP ({pendingSignups.length})
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
+          const renderUserActions = (u: AdminUser, mobile = false) => (
+            <div
+              className={cn(
+                "flex flex-wrap items-center gap-1.5",
+                mobile ? "justify-start pt-2.5 border-t border-border/60" : "justify-end"
+              )}
+            >
+              {/* Smart WhatsApp / Email Follow-up */}
+              {u.phone ? (
+                <a
+                  href={`https://wa.me/${u.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
+                    u.dishCount === 0
+                      ? `Namaste ${u.name}! Main Menuly Admin team se hu. Aapne account banaya hai par abhi tak menu add nahi kiya — kya aapko menu ya QR banane me koi dikkat aa rhi hai?`
+                      : `Hello ${u.name}, this is Menuly Executive Support:`
+                  )}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex size-7 items-center justify-center rounded-lg bg-veg/10 text-veg hover:bg-veg hover:text-white transition-colors"
+                  title={u.dishCount === 0 ? "Ask on WhatsApp about empty menu setup" : "Chat on WhatsApp"}
+                >
+                  <MessageCircle className="size-3.5" />
+                </a>
+              ) : (
+                <a
+                  href={`mailto:${u.email}?subject=${encodeURIComponent(
+                    u.dishCount === 0
+                      ? "Need help creating your restaurant menu on Menuly?"
+                      : "Menuly Account & WhatsApp Setup Support"
+                  )}&body=${encodeURIComponent(
+                    `Hi ${u.name},\n\nWe noticed your Menuly account doesn't have a WhatsApp number${
+                      u.dishCount === 0 ? " or dishes added yet" : ""
+                    }. Reply to this email or WhatsApp us so we can set up your QR menu in 2 minutes!\n\nRegards,\nMenuly Support Team`
+                  )}`}
+                  className="inline-flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
+                  title="Ask on Email about menu / phone setup"
+                >
+                  <Mail className="size-3.5" />
+                </a>
+              )}
+
+              {/* Owner Dossier Modal Button */}
+              {u.role !== "super_admin" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openUserDossier(u)}
+                  className="text-xs h-7 px-2 font-bold gap-1 bg-primary/5 hover:bg-primary/10 text-primary border-primary/20 cursor-pointer"
+                  title="View Owner & Restaurant A-Z Details"
+                >
+                  <Eye className="size-3" /> Details
+                </Button>
+              )}
+
+              {/* Admin Direct Edit / Remove Phone Button */}
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-xs h-7 gap-1 px-2 font-bold cursor-pointer hover:border-primary/50 text-foreground"
+                onClick={() => {
+                  setEditingPhoneUser({
+                    id: u.id,
+                    name: u.name,
+                    email: u.email,
+                    phone: u.phone || "",
+                  });
+                  setNewAdminPhone(u.phone || "");
+                }}
+                title="Admin Direct Phone Edit / Remove without OTP"
+              >
+                <Smartphone className="size-3 text-primary" />
+                <span>{u.phone ? "Edit Phone" : "+ Phone"}</span>
+              </Button>
+
+              {/* Role Toggle Button (ONLY visible to Master Admin) */}
+              {isMasterAdmin && u.email !== "menulyofficial@gmail.com" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-xs h-7 gap-1 px-2 font-bold cursor-pointer"
+                  disabled={updatingRoleUserId === u.id}
+                  onClick={() => handleToggleUserRole(u)}
+                  title={u.role === "super_admin" ? "Demote to Member" : "Promote to Admin"}
+                >
+                  {updatingRoleUserId === u.id ? (
+                    <RefreshCw className="size-3 animate-spin" />
+                  ) : u.role === "super_admin" ? (
+                    <>
+                      <UserMinus className="size-3 text-amber-600" />
+                      <span>Make Owner</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="size-3 text-primary" />
+                      <span>Make Admin</span>
+                    </>
+                  )}
+                </Button>
+              )}
+
+              {/* Suspend / Unsuspend Button (ONLY visible to Master Admin) */}
+              {isMasterAdmin && u.email !== "menulyofficial@gmail.com" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className={cn(
+                    "text-xs h-7 gap-1 px-2 font-bold cursor-pointer",
+                    u.isBanned
+                      ? "border-emerald-500/40 text-emerald-600 hover:bg-emerald-500/10"
+                      : "border-amber-500/40 text-amber-600 hover:bg-amber-500/10"
+                  )}
+                  disabled={banningUserId === u.id}
+                  onClick={() => handleToggleBan(u)}
+                  title={u.isBanned ? "Unsuspend account" : "Suspend account"}
+                >
+                  {banningUserId === u.id ? (
+                    <RefreshCw className="size-3 animate-spin" />
+                  ) : u.isBanned ? (
+                    <>
+                      <CheckCircle2 className="size-3 text-emerald-600" />
+                      <span>Unsuspend</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldAlert className="size-3 text-amber-600" />
+                      <span>Suspend</span>
+                    </>
+                  )}
+                </Button>
+              )}
+
+              {/* Move to Trash Button (ONLY visible to Master Admin) */}
+              {isMasterAdmin && u.email !== "menulyofficial@gmail.com" && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="size-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                  onClick={() => setUserToDelete(u)}
+                  title="Move to Trash (30-Day Soft Delete)"
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              )}
             </div>
+          );
 
-            {/* Users / Pending / Login Audit Table */}
-            <div className="overflow-hidden rounded-2xl border bg-card shadow-soft">
-              {userRoleFilter === "login_logs" ? (
-                <div className="space-y-0">
-                  <div className="grid grid-cols-3 gap-3 border-b bg-muted/30 p-4 text-xs">
-                    <div className="rounded-xl border bg-card p-3">
-                      <p className="text-[11px] font-bold uppercase text-muted-foreground">Logins Today</p>
-                      <p className="mt-1 font-display text-xl font-extrabold text-foreground">
-                        {loginSummary.todayLogins}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border bg-card p-3">
-                      <p className="text-[11px] font-bold uppercase text-muted-foreground">Unique Users Today</p>
-                      <p className="mt-1 font-display text-xl font-extrabold text-primary">
-                        {loginSummary.uniqueActiveToday}
-                      </p>
-                    </div>
-                    <div className="rounded-xl border bg-card p-3">
-                      <p className="text-[11px] font-bold uppercase text-muted-foreground">Recorded Logins Total</p>
-                      <p className="mt-1 font-display text-xl font-extrabold text-foreground">
-                        {loginSummary.totalLogins}
-                      </p>
-                    </div>
+          const normalizedUserQ = userSearchQuery.trim().toLowerCase();
+          const visibleUsers = users.filter((u) => {
+            if (userRoleFilter === "owner" && u.role !== "owner") return false;
+            if (userRoleFilter === "super_admin" && u.role !== "super_admin") return false;
+            if (userRoleFilter === "empty_menu" && !(u.role === "owner" && u.dishCount === 0)) return false;
+            if (userRoleFilter === "no_phone" && Boolean(u.phone)) return false;
+            if (!normalizedUserQ) return true;
+            return (
+              u.name.toLowerCase().includes(normalizedUserQ) ||
+              u.restaurantName.toLowerCase().includes(normalizedUserQ) ||
+              u.email.toLowerCase().includes(normalizedUserQ) ||
+              u.phone.toLowerCase().includes(normalizedUserQ) ||
+              u.restaurantSlug.toLowerCase().includes(normalizedUserQ)
+            );
+          });
+
+          return (
+            <div className="space-y-5">
+              <div className="flex flex-col gap-4 border-b pb-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-bold font-display text-foreground">
+                      Platform Users &amp; Owners
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Showing live Owner names, Restaurant names, phone status &amp; admin privileges
+                    </p>
                   </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[700px] text-left text-sm">
-                      <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
-                        <tr>
-                          <th className="px-5 py-3">User &amp; Contact</th>
-                          <th className="px-5 py-3">Restaurant &amp; Dishes</th>
-                          <th className="px-5 py-3">Method</th>
-                          <th className="px-5 py-3">Total Logins</th>
-                          <th className="px-5 py-3">Date &amp; Time</th>
-                          <th className="px-5 py-3 text-right">Reach Out</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/60">
-                        {loginLogs.length === 0 ? (
-                          <tr>
-                            <td colSpan={6} className="px-5 py-14 text-center text-muted-foreground">
-                              <Activity className="size-8 mx-auto mb-2 text-muted-foreground/40" />
-                              <p className="font-bold text-foreground text-sm">No login events recorded yet</p>
-                              <p className="text-xs text-muted-foreground mt-1">
-                                Every new sign-in across Google, Email/Password, and OTP will appear here in real time.
-                              </p>
-                            </td>
-                          </tr>
-                        ) : (
-                          loginLogs.map((log) => (
-                            <tr key={log.id} className="hover:bg-muted/20 transition-colors">
-                              <td className="px-5 py-3.5">
-                                <div className="font-bold text-foreground text-xs">{log.userName}</div>
-                                <div className="text-[11px] text-muted-foreground">{log.email}</div>
-                                {log.phone && (
-                                  <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
-                                    {log.phone}
-                                  </div>
-                                )}
-                              </td>
-                              <td className="px-5 py-3.5">
-                                {log.restaurantSlug ? (
-                                  <a
-                                    href={`/menu/${log.restaurantSlug}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="font-semibold text-xs text-foreground hover:underline inline-flex items-center gap-1"
-                                  >
-                                    {log.restaurantName || "Restaurant"} <ExternalLink className="size-3" />
-                                  </a>
-                                ) : (
-                                  <span className="text-xs text-muted-foreground">{log.restaurantName || "—"}</span>
-                                )}
-                                <div className="mt-0.5">
-                                  <span
-                                    className={cn(
-                                      "rounded-full px-2 py-0.5 text-[10px] font-bold",
-                                      log.dishCount === 0
-                                        ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
-                                        : "bg-veg/10 text-veg"
-                                    )}
-                                  >
-                                    {log.dishCount} dishes
-                                  </span>
+
+                  {userRoleFilter !== "login_logs" && userRoleFilter !== "pending" && (
+                    <div className="relative w-full sm:w-72">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                      <Input
+                        className="pl-9 bg-card"
+                        placeholder="Search owner, restaurant, email..."
+                        value={userSearchQuery}
+                        onChange={(e) => setUserSearchQuery(e.target.value)}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Role & Engagement Filters */}
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  {(["all", "owner", "empty_menu", "no_phone", "super_admin", "pending", "login_logs"] as const).map((r) => (
+                    <button
+                      key={r}
+                      onClick={() => setUserRoleFilter(r)}
+                      className={cn(
+                        "shrink-0 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5",
+                        userRoleFilter === r
+                          ? "bg-primary text-primary-foreground shadow-xs"
+                          : "bg-secondary text-foreground hover:bg-secondary/80"
+                      )}
+                    >
+                      {r === "all" ? (
+                        `All Users (${users.length})`
+                      ) : r === "owner" ? (
+                        `Owners (${users.filter((u) => u.role === "owner").length})`
+                      ) : r === "empty_menu" ? (
+                        <span className="flex items-center gap-1.5">
+                          <span className="size-1.5 rounded-full bg-rose-500" />
+                          Empty Menus ({users.filter((u) => u.role === "owner" && u.dishCount === 0).length})
+                        </span>
+                      ) : r === "no_phone" ? (
+                        `No Phone (${users.filter((u) => !u.phone).length})`
+                      ) : r === "super_admin" ? (
+                        `Super Admins (${users.filter((u) => u.role === "super_admin").length})`
+                      ) : r === "login_logs" ? (
+                        <span className="flex items-center gap-1.5">
+                          <Activity className="size-3.5" />
+                          Login History ({loginLogs.length})
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1.5">
+                          <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" />
+                          Pending OTP ({pendingSignups.length})
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Users / Pending / Login Audit Content */}
+              <div className="overflow-hidden rounded-2xl border bg-card shadow-soft">
+                {userRoleFilter === "login_logs" ? (
+                  <div className="space-y-0">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-b bg-muted/30 p-4 text-xs">
+                      <div className="rounded-xl border bg-card p-3">
+                        <p className="text-[11px] font-bold uppercase text-muted-foreground">Logins Today</p>
+                        <p className="mt-1 font-display text-xl font-extrabold text-foreground">
+                          {loginSummary.todayLogins}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border bg-card p-3">
+                        <p className="text-[11px] font-bold uppercase text-muted-foreground">Unique Users Today</p>
+                        <p className="mt-1 font-display text-xl font-extrabold text-primary">
+                          {loginSummary.uniqueActiveToday}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border bg-card p-3">
+                        <p className="text-[11px] font-bold uppercase text-muted-foreground">Recorded Logins Total</p>
+                        <p className="mt-1 font-display text-xl font-extrabold text-foreground">
+                          {loginSummary.totalLogins}
+                        </p>
+                      </div>
+                    </div>
+
+                    {loginLogs.length === 0 ? (
+                      <div className="px-5 py-14 text-center text-muted-foreground">
+                        <Activity className="size-8 mx-auto mb-2 text-muted-foreground/40" />
+                        <p className="font-bold text-foreground text-sm">No login events recorded yet</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Every new sign-in across Google, Email/Password, and OTP will appear here in real time.
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        {/* Mobile Login Logs Cards */}
+                        <div className="divide-y divide-border/60 md:hidden">
+                          {loginLogs.map((log) => (
+                            <div key={log.id} className="p-4 space-y-2 text-xs">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="font-bold text-foreground truncate">{log.userName}</div>
+                                  <div className="text-[11px] text-muted-foreground truncate">{log.email}</div>
+                                  {log.phone && <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">{log.phone}</div>}
                                 </div>
-                              </td>
-                              <td className="px-5 py-3.5">
-                                <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground">
+                                <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold uppercase text-foreground">
                                   {log.method.replace("_", " ")}
                                 </span>
-                              </td>
-                              <td className="px-5 py-3.5 text-xs font-bold text-foreground">
-                                {log.loginCount}x
-                              </td>
-                              <td className="px-5 py-3.5 text-xs text-muted-foreground">
-                                <div>
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <span className="font-semibold text-foreground">
+                                  Restaurant: {log.restaurantName || "—"} ({log.dishCount} dishes)
+                                </span>
+                                <span className="text-muted-foreground">
+                                  {log.loginCount}x •{" "}
                                   {new Date(log.createdAt).toLocaleString("en-IN", {
                                     day: "numeric",
                                     month: "short",
                                     hour: "2-digit",
                                     minute: "2-digit",
                                   })}
-                                </div>
-                                {log.ipAddress && log.ipAddress !== "unknown" && (
-                                  <div className="text-[10px] font-mono opacity-75">IP: {log.ipAddress}</div>
-                                )}
-                              </td>
-                              <td className="px-5 py-3.5 text-right">
-                                <div className="flex items-center justify-end gap-1.5">
-                                  {log.phone ? (
-                                    <a
-                                      href={`https://wa.me/${log.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
-                                        log.dishCount === 0
-                                          ? `Namaste ${log.userName}! Main Menuly team se hu — aapne account banaya par abhi menu add nahi kiya. Kya menu ya QR setup karne me koi help chahiye?`
-                                          : `Hello ${log.userName}, this is Menuly Support. How is your digital menu experience going?`
-                                      )}`}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-veg/15 px-2.5 text-[11px] font-bold text-veg hover:bg-veg hover:text-white transition-colors"
-                                    >
-                                      <MessageCircle className="size-3" /> Ask Help
-                                    </a>
-                                  ) : (
-                                    <a
-                                      href={`mailto:${log.email}?subject=${encodeURIComponent(
-                                        "Need help setting up your Menuly QR Menu?"
-                                      )}&body=${encodeURIComponent(
-                                        `Hi ${log.userName},\n\nWe noticed you signed up on Menuly! Let us know if you need any help adding dishes, setting your cafe name, or generating your QR stand.\n\nWarm regards,\nMenuly Team`
-                                      )}`}
-                                      className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary/10 px-2.5 text-[11px] font-bold text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
-                                    >
-                                      <Mail className="size-3" /> Email Help
-                                    </a>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* Desktop Login Logs Table */}
+                        <div className="hidden md:block">
+                          <table className="w-full text-left text-sm">
+                            <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
+                              <tr>
+                                <th className="px-4 py-3">Owner &amp; Contact</th>
+                                <th className="px-4 py-3">Restaurant &amp; Dishes</th>
+                                <th className="px-4 py-3">Method &amp; Logins</th>
+                                <th className="px-4 py-3">Date &amp; Time</th>
+                                <th className="px-4 py-3 text-right">Reach Out</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-border/60">
+                              {loginLogs.map((log) => (
+                                <tr key={log.id} className="hover:bg-muted/20 transition-colors">
+                                  <td className="px-4 py-3.5">
+                                    <div className="font-bold text-foreground text-xs">{log.userName}</div>
+                                    <div className="text-[11px] text-muted-foreground">{log.email}</div>
+                                    {log.phone && (
+                                      <div className="text-[11px] font-mono text-emerald-700 dark:text-emerald-400">
+                                        {log.phone}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-3.5">
+                                    {log.restaurantSlug ? (
+                                      <a
+                                        href={`/menu/${log.restaurantSlug}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="font-semibold text-xs text-foreground hover:underline inline-flex items-center gap-1"
+                                      >
+                                        {log.restaurantName || "Restaurant"} <ExternalLink className="size-3" />
+                                      </a>
+                                    ) : (
+                                      <span className="text-xs text-muted-foreground">{log.restaurantName || "—"}</span>
+                                    )}
+                                    <div className="mt-0.5">
+                                      <span
+                                        className={cn(
+                                          "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                                          log.dishCount === 0
+                                            ? "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                                            : "bg-veg/10 text-veg"
+                                        )}
+                                      >
+                                        {log.dishCount} dishes
+                                      </span>
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-3.5 text-xs">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground">
+                                        {log.method.replace("_", " ")}
+                                      </span>
+                                      <span className="font-bold text-foreground">{log.loginCount}x</span>
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-3.5 text-xs text-muted-foreground">
+                                    <div>
+                                      {new Date(log.createdAt).toLocaleString("en-IN", {
+                                        day: "numeric",
+                                        month: "short",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                      })}
+                                    </div>
+                                    {log.ipAddress && log.ipAddress !== "unknown" && (
+                                      <div className="text-[10px] font-mono opacity-75">IP: {log.ipAddress}</div>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-3.5 text-right">
+                                    <div className="flex items-center justify-end gap-1.5">
+                                      {log.phone ? (
+                                        <a
+                                          href={`https://wa.me/${log.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
+                                            log.dishCount === 0
+                                              ? `Namaste ${log.userName}! Main Menuly team se hu — aapne account banaya par abhi menu add nahi kiya. Kya menu ya QR setup karne me koi help chahiye?`
+                                              : `Hello ${log.userName}, this is Menuly Support. How is your digital menu experience going?`
+                                          )}`}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="inline-flex h-7 items-center gap-1 rounded-lg bg-veg/15 px-2.5 text-[11px] font-bold text-veg hover:bg-veg hover:text-white transition-colors"
+                                        >
+                                          <MessageCircle className="size-3" /> Ask Help
+                                        </a>
+                                      ) : (
+                                        <a
+                                          href={`mailto:${log.email}?subject=${encodeURIComponent(
+                                            "Need help setting up your Menuly QR Menu?"
+                                          )}&body=${encodeURIComponent(
+                                            `Hi ${log.userName},\n\nWe noticed you signed up on Menuly! Let us know if you need any help adding dishes, setting your cafe name, or generating your QR stand.\n\nWarm regards,\nMenuly Team`
+                                          )}`}
+                                          className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary/10 px-2.5 text-[11px] font-bold text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
+                                        >
+                                          <Mail className="size-3" /> Email Help
+                                        </a>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
                   </div>
-                </div>
-              ) : userRoleFilter === "pending" ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[620px] text-left text-sm">
-                    <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
-                      <tr>
-                        <th className="px-5 py-3">Visitor / Lead</th>
-                        <th className="px-5 py-3">Contact</th>
-                        <th className="px-5 py-3">Status</th>
-                        <th className="px-5 py-3">OTP Attempts</th>
-                        <th className="px-5 py-3">Initiated At</th>
-                        <th className="px-5 py-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/60">
-                      {pendingSignups.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="px-5 py-14 text-center text-muted-foreground">
-                            <CheckCircle2 className="size-8 mx-auto mb-2 text-emerald-500/60" />
-                            <p className="font-bold text-foreground text-sm">No abandoned signups</p>
-                            <p className="text-xs text-muted-foreground mt-1">
-                              All visitors who initiated registration completed OTP verification.
-                            </p>
-                          </td>
-                        </tr>
-                      ) : (
-                        pendingSignups.map((p) => (
-                          <tr key={p.id} className="hover:bg-muted/20 transition-colors">
-                            <td className="px-5 py-4">
-                              <div className="flex items-center gap-3">
-                                <div className="size-9 rounded-xl bg-amber-500/10 text-amber-600 font-bold text-sm flex items-center justify-center">
+                ) : userRoleFilter === "pending" ? (
+                  pendingSignups.length === 0 ? (
+                    <div className="px-5 py-14 text-center text-muted-foreground">
+                      <CheckCircle2 className="size-8 mx-auto mb-2 text-emerald-500/60" />
+                      <p className="font-bold text-foreground text-sm">No abandoned signups</p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        All visitors who initiated registration completed OTP verification.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Mobile Pending OTP Cards */}
+                      <div className="divide-y divide-border/60 md:hidden">
+                        {pendingSignups.map((p) => (
+                          <div key={p.id} className="p-4 space-y-2.5 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="size-9 rounded-xl bg-amber-500/10 text-amber-600 font-bold text-sm flex items-center justify-center shrink-0">
                                   {(p.fullName || p.email).slice(0, 2).toUpperCase()}
                                 </div>
-                                <div>
-                                  <div className="font-bold text-foreground">{p.fullName || "Unverified Visitor"}</div>
-                                  <div className="text-xs text-muted-foreground">{p.email}</div>
+                                <div className="min-w-0">
+                                  <div className="font-bold text-foreground truncate">{p.fullName || "Unverified Visitor"}</div>
+                                  <div className="text-[11px] text-muted-foreground truncate">{p.email}</div>
                                 </div>
                               </div>
-                            </td>
-
-                            <td className="px-5 py-4">
-                              {p.phone ? (
-                                <span className="text-xs font-mono font-medium text-foreground flex items-center gap-1.5">
-                                  <Phone className="size-3.5 text-emerald-600" /> {p.phone}
-                                </span>
-                              ) : (
-                                <span className="text-xs text-muted-foreground">Email only</span>
-                              )}
-                            </td>
-
-                            <td className="px-5 py-4">
-                              <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
-                                <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" /> Awaiting OTP
+                              <span className="shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                                Awaiting OTP
                               </span>
-                            </td>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                              <span>{p.phone || "Email only"}</span>
+                              <span>{p.attempts} attempts</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
 
-                            <td className="px-5 py-4 text-xs font-semibold text-muted-foreground">
-                              {p.attempts} {p.attempts === 1 ? "attempt" : "attempts"}
-                            </td>
+                      {/* Desktop Pending OTP Table */}
+                      <div className="hidden md:block">
+                        <table className="w-full text-left text-sm">
+                          <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
+                            <tr>
+                              <th className="px-4 py-3">Visitor / Lead</th>
+                              <th className="px-4 py-3">Contact</th>
+                              <th className="px-4 py-3">Status</th>
+                              <th className="px-4 py-3">OTP Attempts</th>
+                              <th className="px-4 py-3">Initiated At</th>
+                              <th className="px-4 py-3 text-right">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/60">
+                            {pendingSignups.map((p) => (
+                              <tr key={p.id} className="hover:bg-muted/20 transition-colors">
+                                <td className="px-4 py-4">
+                                  <div className="flex items-center gap-3">
+                                    <div className="size-9 rounded-xl bg-amber-500/10 text-amber-600 font-bold text-sm flex items-center justify-center shrink-0">
+                                      {(p.fullName || p.email).slice(0, 2).toUpperCase()}
+                                    </div>
+                                    <div>
+                                      <div className="font-bold text-foreground">{p.fullName || "Unverified Visitor"}</div>
+                                      <div className="text-xs text-muted-foreground">{p.email}</div>
+                                    </div>
+                                  </div>
+                                </td>
 
-                            <td className="px-5 py-4 text-xs text-muted-foreground">
-                              {new Date(p.createdAt).toLocaleDateString("en-IN", {
-                                day: "numeric",
-                                month: "short",
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </td>
+                                <td className="px-4 py-4">
+                                  {p.phone ? (
+                                    <span className="text-xs font-mono font-medium text-foreground flex items-center gap-1.5">
+                                      <Phone className="size-3.5 text-emerald-600" /> {p.phone}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-muted-foreground">Email only</span>
+                                  )}
+                                </td>
 
-                            <td className="px-5 py-4 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                {p.phone && (
-                                  <a
-                                    href={`https://wa.me/${p.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
-                                      `Hi ${p.fullName || "there"}! We noticed you started setting up Menuly digital menu. Need any help completing your restaurant launch?`
-                                    )}`}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex size-7 items-center justify-center rounded-lg bg-veg/10 text-veg hover:bg-veg hover:text-white transition-colors"
-                                    title="Follow up on WhatsApp"
-                                  >
-                                    <MessageCircle className="size-3.5" />
-                                  </a>
-                                )}
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="size-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-                                  onClick={() => handleDeletePendingSignup(p.email)}
-                                  title="Discard abandoned record"
-                                >
-                                  <Trash2 className="size-3.5" />
-                                </Button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[780px] text-left text-sm">
-                  <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
-                    <tr>
-                      <th className="px-5 py-3">User &amp; Contact</th>
-                      <th className="px-5 py-3">Linked Restaurant &amp; Menu</th>
-                      <th className="px-5 py-3">Login Record</th>
-                      <th className="px-5 py-3">Plan</th>
-                      <th className="px-5 py-3">Role</th>
-                      <th className="px-5 py-3">Status</th>
-                      <th className="px-5 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/60">
-                    {(() => {
-                      const visibleUsers = users.filter((u) => {
-                        if (userRoleFilter === "all") return true;
-                        if (userRoleFilter === "owner") return u.role === "owner";
-                        if (userRoleFilter === "super_admin") return u.role === "super_admin";
-                        if (userRoleFilter === "empty_menu") return u.role === "owner" && u.dishCount === 0;
-                        if (userRoleFilter === "no_phone") return !u.phone;
-                        return true;
-                      });
+                                <td className="px-4 py-4">
+                                  <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20">
+                                    <span className="size-1.5 rounded-full bg-amber-500 animate-pulse" /> Awaiting OTP
+                                  </span>
+                                </td>
 
-                      if (visibleUsers.length === 0) {
-                        return (
-                          <tr>
-                            <td colSpan={7} className="px-5 py-14 text-center text-muted-foreground">
-                              <Users className="size-8 mx-auto mb-2 text-muted-foreground/40" />
-                              <p className="font-bold text-foreground text-sm">No users found</p>
-                              <p className="text-xs text-muted-foreground mt-1">
-                                Registered platform users matching this filter will be listed here.
-                              </p>
-                            </td>
-                          </tr>
-                        );
-                      }
+                                <td className="px-4 py-4 text-xs font-semibold text-muted-foreground">
+                                  {p.attempts} {p.attempts === 1 ? "attempt" : "attempts"}
+                                </td>
 
-                      return visibleUsers.map((u) => (
-                        <tr key={u.id} className="hover:bg-muted/20 transition-colors">
-                          <td className="px-5 py-4">
-                            <div className="flex items-center gap-3">
-                              <div className="size-9 rounded-xl bg-primary/10 text-primary font-bold text-sm flex items-center justify-center shrink-0">
+                                <td className="px-4 py-4 text-xs text-muted-foreground">
+                                  {new Date(p.createdAt).toLocaleDateString("en-IN", {
+                                    day: "numeric",
+                                    month: "short",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}
+                                </td>
+
+                                <td className="px-4 py-4 text-right">
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    {p.phone && (
+                                      <a
+                                        href={`https://wa.me/${p.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
+                                          `Hi ${p.fullName || "there"}! We noticed you started setting up Menuly digital menu. Need any help completing your restaurant launch?`
+                                        )}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex size-7 items-center justify-center rounded-lg bg-veg/10 text-veg hover:bg-veg hover:text-white transition-colors"
+                                        title="Follow up on WhatsApp"
+                                      >
+                                        <MessageCircle className="size-3.5" />
+                                      </a>
+                                    )}
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="size-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                                      onClick={() => handleDeletePendingSignup(p.email)}
+                                      title="Discard abandoned record"
+                                    >
+                                      <Trash2 className="size-3.5" />
+                                    </Button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )
+                ) : visibleUsers.length === 0 ? (
+                  <div className="px-5 py-14 text-center text-muted-foreground">
+                    <Users className="size-8 mx-auto mb-2 text-muted-foreground/40" />
+                    <p className="font-bold text-foreground text-sm">No users found</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Registered platform users matching this filter will be listed here.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {/* Responsive Mobile & Tablet Cards (< 1024px) */}
+                    <div className="divide-y divide-border/60 lg:hidden">
+                      {visibleUsers.map((u) => (
+                        <div key={u.id} className="p-4 space-y-3">
+                          <div className="flex items-start justify-between gap-2.5">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="size-10 rounded-xl bg-primary/10 text-primary font-bold text-sm flex items-center justify-center shrink-0">
                                 {u.name.slice(0, 2).toUpperCase()}
                               </div>
-                              <div>
-                                <div className="font-bold text-foreground">{u.name}</div>
-                                <div className="text-xs text-muted-foreground">{u.email}</div>
-                                <div className="text-[11px] font-mono mt-0.5 flex items-center gap-1.5">
-                                  <Phone className="size-3 text-emerald-600" />
-                                  {u.phone ? (
-                                    <span className="text-foreground font-semibold">{u.phone}</span>
-                                  ) : (
-                                    <span className="italic text-amber-600 dark:text-amber-400">No phone linked</span>
-                                  )}
-                                </div>
+                              <div className="min-w-0">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+                                  Owner Name
+                                </span>
+                                <div className="font-bold text-sm text-foreground truncate">{u.name}</div>
+                                <div className="text-xs text-muted-foreground truncate">{u.email}</div>
                               </div>
                             </div>
-                          </td>
 
-                          <td className="px-5 py-4">
-                            {u.restaurantSlug ? (
-                              <>
-                                <a
-                                  href={`/menu/${u.restaurantSlug}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="font-semibold text-foreground text-xs hover:underline flex items-center gap-1"
+                            <div className="flex flex-col items-end gap-1 shrink-0">
+                              {u.email === "menulyofficial@gmail.com" ? (
+                                <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 inline-flex items-center gap-1">
+                                  <ShieldCheck className="size-3" /> Master
+                                </span>
+                              ) : (
+                                <span
+                                  className={cn(
+                                    "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
+                                    u.role === "super_admin"
+                                      ? "bg-purple-100 text-purple-900 border border-purple-200"
+                                      : "bg-muted text-foreground"
+                                  )}
                                 >
-                                  {u.restaurantName}
-                                  <ExternalLink className="size-3 text-muted-foreground" />
-                                </a>
-                                <div className="text-[11px] font-mono text-muted-foreground">/menu/{u.restaurantSlug}</div>
-                                {u.role !== "super_admin" && (
-                                  <div className="mt-1 flex items-center gap-1.5">
-                                    <span
-                                      className={cn(
-                                        "rounded-full px-2 py-0.5 text-[10px] font-bold",
-                                        u.dishCount === 0
-                                          ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
-                                          : "bg-veg/10 text-veg"
-                                      )}
-                                    >
-                                      {u.dishCount === 0 ? "0 dishes — No Menu" : `${u.dishCount} dishes • ${u.qrScans} scans`}
-                                    </span>
-                                  </div>
-                                )}
-                              </>
-                            ) : (
-                              <div className="font-medium text-muted-foreground text-xs">{u.restaurantName}</div>
-                            )}
-                          </td>
-
-                          <td className="px-5 py-4 text-xs">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={cn(
-                                  "rounded-full px-2 py-0.5 text-[10px] font-extrabold",
-                                  u.loginCount > 0
-                                    ? "bg-primary/10 text-primary"
-                                    : "bg-muted text-muted-foreground"
-                                )}
-                              >
-                                {u.loginCount} {u.loginCount === 1 ? "login" : "logins"}
-                              </span>
-                              {u.lastLoginMethod && (
-                                <span className="text-[10px] font-semibold uppercase text-muted-foreground">
-                                  {u.lastLoginMethod.replace("_", " ")}
+                                  {u.role === "super_admin" ? "Admin" : "Owner"}
+                                </span>
+                              )}
+                              {u.isBanned ? (
+                                <span className="text-[10px] font-bold text-amber-600">Suspended</span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-veg">
+                                  <span className="size-1.5 rounded-full bg-veg" /> Active
                                 </span>
                               )}
                             </div>
-                            <div className="mt-1 text-[11px] text-muted-foreground">
+                          </div>
+
+                          <div className="rounded-xl border border-border/60 bg-muted/20 p-2.5 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-primary block">
+                                  Restaurant / Cafe Name
+                                </span>
+                                <span className="font-bold text-xs text-foreground truncate block">
+                                  {u.restaurantName}
+                                </span>
+                              </div>
+                              <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[10px] font-bold uppercase">
+                                {u.plan}
+                              </span>
+                            </div>
+
+                            {u.restaurantSlug && (
+                              <a
+                                href={`/menu/${u.restaurantSlug}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-[11px] font-mono text-primary hover:underline inline-flex items-center gap-1"
+                              >
+                                /menu/{u.restaurantSlug} <ExternalLink className="size-2.5" />
+                              </a>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                              <span className="font-mono flex items-center gap-1">
+                                <Phone className="size-3 text-emerald-600" />
+                                {u.phone ? (
+                                  <span className="font-semibold text-foreground">{u.phone}</span>
+                                ) : (
+                                  <span className="italic text-amber-600">No phone linked</span>
+                                )}
+                              </span>
+                              {u.role !== "super_admin" && (
+                                <span
+                                  className={cn(
+                                    "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                                    u.dishCount === 0
+                                      ? "bg-rose-500/10 text-rose-600 border border-rose-500/20"
+                                      : "bg-veg/10 text-veg"
+                                  )}
+                                >
+                                  {u.dishCount === 0 ? "0 dishes — No Menu" : `${u.dishCount} dishes • ${u.qrScans} scans`}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                            <span>
+                              {u.loginCount} {u.loginCount === 1 ? "login" : "logins"}
+                              {u.lastLoginMethod ? ` (${u.lastLoginMethod.replace("_", " ")})` : ""}
+                            </span>
+                            <span>
                               {u.lastLoginAt
                                 ? `Last: ${new Date(u.lastLoginAt).toLocaleString("en-IN", {
                                     day: "numeric",
@@ -4031,194 +4421,186 @@ function AdminPage() {
                                     minute: "2-digit",
                                   })}`
                                 : `Joined: ${u.joinedDate}`}
-                            </div>
-                          </td>
-
-                          <td className="px-5 py-4">
-                            <span
-                              className={cn(
-                                "rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
-                                u.plan === "enterprise"
-                                  ? "bg-amber-100 text-amber-900 border border-amber-300"
-                                  : u.plan === "pro"
-                                  ? "bg-primary/10 text-primary border border-primary/20"
-                                  : "bg-secondary text-muted-foreground"
-                              )}
-                            >
-                              {u.plan}
                             </span>
-                          </td>
+                          </div>
 
-                          <td className="px-5 py-4">
-                            {u.email === "menulyofficial@gmail.com" ? (
-                              <span className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 inline-flex items-center gap-1">
-                                <ShieldCheck className="size-3" /> Master Admin
-                              </span>
-                            ) : (
-                              <span
-                                className={cn(
-                                  "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
-                                  u.role === "super_admin"
-                                    ? "bg-purple-100 text-purple-900 border border-purple-200"
-                                    : "bg-muted text-foreground"
+                          {renderUserActions(u, true)}
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Non-Clipping Responsive Desktop Table (>= 1024px) */}
+                    <div className="hidden lg:block">
+                      <table className="w-full text-left text-sm">
+                        <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
+                          <tr>
+                            <th className="px-4 py-3">Owner &amp; Contact</th>
+                            <th className="px-4 py-3">Restaurant &amp; Menu</th>
+                            <th className="px-4 py-3">Login Record</th>
+                            <th className="px-4 py-3">Plan / Role / Status</th>
+                            <th className="px-4 py-3 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/60">
+                          {visibleUsers.map((u) => (
+                            <tr key={u.id} className="hover:bg-muted/20 transition-colors">
+                              <td className="px-4 py-3.5 max-w-[260px]">
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="size-9 rounded-xl bg-primary/10 text-primary font-bold text-sm flex items-center justify-center shrink-0">
+                                    {u.name.slice(0, 2).toUpperCase()}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="font-bold text-foreground truncate" title={u.name}>
+                                      {u.name}
+                                    </div>
+                                    <div className="text-xs text-muted-foreground truncate" title={u.email}>
+                                      {u.email}
+                                    </div>
+                                    <div className="text-[11px] font-mono mt-0.5 flex items-center gap-1.5">
+                                      <Phone className="size-3 text-emerald-600 shrink-0" />
+                                      {u.phone ? (
+                                        <span className="text-foreground font-semibold">{u.phone}</span>
+                                      ) : (
+                                        <span className="italic text-amber-600 dark:text-amber-400">No phone linked</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3.5 max-w-[250px]">
+                                {u.restaurantSlug ? (
+                                  <>
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <Store className="size-3.5 text-primary shrink-0" />
+                                      <a
+                                        href={`/menu/${u.restaurantSlug}`}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="font-bold text-foreground text-xs hover:underline inline-flex items-center gap-1 truncate"
+                                        title={u.restaurantName}
+                                      >
+                                        <span className="truncate">{u.restaurantName}</span>
+                                        <ExternalLink className="size-3 text-muted-foreground shrink-0" />
+                                      </a>
+                                    </div>
+                                    <div className="text-[11px] font-mono text-muted-foreground truncate">
+                                      /menu/{u.restaurantSlug}
+                                    </div>
+                                    {u.role !== "super_admin" && (
+                                      <div className="mt-1 flex items-center gap-1.5">
+                                        <span
+                                          className={cn(
+                                            "rounded-full px-2 py-0.5 text-[10px] font-bold",
+                                            u.dishCount === 0
+                                              ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
+                                              : "bg-veg/10 text-veg"
+                                          )}
+                                        >
+                                          {u.dishCount === 0 ? "0 dishes — No Menu" : `${u.dishCount} dishes • ${u.qrScans} scans`}
+                                        </span>
+                                      </div>
+                                    )}
+                                  </>
+                                ) : (
+                                  <div className="font-medium text-muted-foreground text-xs flex items-center gap-1.5">
+                                    <Store className="size-3.5 shrink-0" />
+                                    <span>{u.restaurantName}</span>
+                                  </div>
                                 )}
-                              >
-                                {u.role === "super_admin" ? "Admin" : "Owner"}
-                              </span>
-                            )}
-                          </td>
+                              </td>
 
-                          <td className="px-5 py-4">
-                            {u.isBanned ? (
-                              <span
-                                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25"
-                                title={u.banReason || "Account Suspended by Administration"}
-                              >
-                                <ShieldAlert className="size-3" /> Suspended
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-veg">
-                                <span className="size-1.5 rounded-full bg-veg" /> Active
-                              </span>
-                            )}
-                          </td>
+                              <td className="px-4 py-3.5 text-xs whitespace-nowrap">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={cn(
+                                      "rounded-full px-2 py-0.5 text-[10px] font-extrabold",
+                                      u.loginCount > 0
+                                        ? "bg-primary/10 text-primary"
+                                        : "bg-muted text-muted-foreground"
+                                    )}
+                                  >
+                                    {u.loginCount} {u.loginCount === 1 ? "login" : "logins"}
+                                  </span>
+                                  {u.lastLoginMethod && (
+                                    <span className="text-[10px] font-semibold uppercase text-muted-foreground">
+                                      {u.lastLoginMethod.replace("_", " ")}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-1 text-[11px] text-muted-foreground">
+                                  {u.lastLoginAt
+                                    ? `Last: ${new Date(u.lastLoginAt).toLocaleString("en-IN", {
+                                        day: "numeric",
+                                        month: "short",
+                                        hour: "2-digit",
+                                        minute: "2-digit",
+                                      })}`
+                                    : `Joined: ${u.joinedDate}`}
+                                </div>
+                              </td>
 
-                          <td className="px-5 py-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {/* Smart WhatsApp / Email Follow-up */}
-                              {u.phone ? (
-                                <a
-                                  href={`https://wa.me/${u.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
-                                    u.dishCount === 0
-                                      ? `Namaste ${u.name}! Main Menuly Admin team se hu. Aapne account banaya hai par abhi tak menu add nahi kiya — kya aapko menu ya QR banane me koi dikkat aa rhi hai?`
-                                      : `Hello ${u.name}, this is Menuly Executive Support:`
-                                  )}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex size-7 items-center justify-center rounded-lg bg-veg/10 text-veg hover:bg-veg hover:text-white transition-colors"
-                                  title={u.dishCount === 0 ? "Ask on WhatsApp about empty menu setup" : "Chat on WhatsApp"}
-                                >
-                                  <MessageCircle className="size-3.5" />
-                                </a>
-                              ) : (
-                                <a
-                                  href={`mailto:${u.email}?subject=${encodeURIComponent(
-                                    u.dishCount === 0
-                                      ? "Need help creating your restaurant menu on Menuly?"
-                                      : "Menuly Account & WhatsApp Setup Support"
-                                  )}&body=${encodeURIComponent(
-                                    `Hi ${u.name},\n\nWe noticed your Menuly account doesn't have a WhatsApp number${
-                                      u.dishCount === 0 ? " or dishes added yet" : ""
-                                    }. Reply to this email or WhatsApp us so we can set up your QR menu in 2 minutes!\n\nRegards,\nMenuly Support Team`
-                                  )}`}
-                                  className="inline-flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
-                                  title="Ask on Email about menu / phone setup"
-                                >
-                                  <Mail className="size-3.5" />
-                                </a>
-                              )}
-
-                              {/* Admin Direct Edit / Remove Phone Button */}
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="text-xs h-7 gap-1 px-2 font-bold cursor-pointer hover:border-primary/50 text-foreground"
-                                onClick={() => {
-                                  setEditingPhoneUser({
-                                    id: u.id,
-                                    name: u.name,
-                                    email: u.email,
-                                    phone: u.phone || "",
-                                  });
-                                  setNewAdminPhone(u.phone || "");
-                                }}
-                                title="Admin Direct Phone Edit / Remove without OTP"
-                              >
-                                <Smartphone className="size-3 text-primary" />
-                                <span className="hidden sm:inline">{u.phone ? "Edit Phone" : "+ Phone"}</span>
-                              </Button>
-
-                              {/* Role Toggle Button (ONLY visible to Master Admin) */}
-                              {isMasterAdmin && u.email !== "menulyofficial@gmail.com" && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="text-xs h-7 gap-1 px-2.5 font-bold"
-                                  disabled={updatingRoleUserId === u.id}
-                                  onClick={() => handleToggleUserRole(u)}
-                                  title={u.role === "super_admin" ? "Demote to Member" : "Promote to Admin"}
-                                >
-                                  {updatingRoleUserId === u.id ? (
-                                    <RefreshCw className="size-3 animate-spin" />
-                                  ) : u.role === "super_admin" ? (
-                                    <>
-                                      <UserMinus className="size-3 text-amber-600" />
-                                      <span>Make Owner</span>
-                                    </>
+                              <td className="px-4 py-3.5 whitespace-nowrap">
+                                <div className="flex flex-col items-start gap-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      className={cn(
+                                        "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+                                        u.plan === "enterprise"
+                                          ? "bg-amber-100 text-amber-900 border border-amber-300"
+                                          : u.plan === "pro"
+                                          ? "bg-primary/10 text-primary border border-primary/20"
+                                          : "bg-secondary text-muted-foreground"
+                                      )}
+                                    >
+                                      {u.plan}
+                                    </span>
+                                    {u.email === "menulyofficial@gmail.com" ? (
+                                      <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 inline-flex items-center gap-1">
+                                        <ShieldCheck className="size-3" /> Master
+                                      </span>
+                                    ) : (
+                                      <span
+                                        className={cn(
+                                          "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
+                                          u.role === "super_admin"
+                                            ? "bg-purple-100 text-purple-900 border border-purple-200"
+                                            : "bg-muted text-foreground"
+                                        )}
+                                      >
+                                        {u.role === "super_admin" ? "Admin" : "Owner"}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {u.isBanned ? (
+                                    <span
+                                      className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25"
+                                      title={u.banReason || "Account Suspended by Administration"}
+                                    >
+                                      <ShieldAlert className="size-3" /> Suspended
+                                    </span>
                                   ) : (
-                                    <>
-                                      <ShieldCheck className="size-3 text-primary" />
-                                      <span>Make Admin</span>
-                                    </>
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-veg pl-0.5">
+                                      <span className="size-1.5 rounded-full bg-veg" /> Active
+                                    </span>
                                   )}
-                                </Button>
-                              )}
+                                </div>
+                              </td>
 
-                              {/* Suspend / Unsuspend Button (ONLY visible to Master Admin) */}
-                              {isMasterAdmin && u.email !== "menulyofficial@gmail.com" && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className={cn(
-                                    "text-xs h-7 gap-1 px-2 font-bold cursor-pointer",
-                                    u.isBanned
-                                      ? "border-emerald-500/40 text-emerald-600 hover:bg-emerald-500/10"
-                                      : "border-amber-500/40 text-amber-600 hover:bg-amber-500/10"
-                                  )}
-                                  disabled={banningUserId === u.id}
-                                  onClick={() => handleToggleBan(u)}
-                                  title={u.isBanned ? "Unsuspend account" : "Suspend account"}
-                                >
-                                  {banningUserId === u.id ? (
-                                    <RefreshCw className="size-3 animate-spin" />
-                                  ) : u.isBanned ? (
-                                    <>
-                                      <CheckCircle2 className="size-3 text-emerald-600" />
-                                      <span>Unsuspend</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <ShieldAlert className="size-3 text-amber-600" />
-                                      <span>Suspend</span>
-                                    </>
-                                  )}
-                                </Button>
-                              )}
-
-                              {/* Move to Trash Button (ONLY visible to Master Admin) */}
-                              {isMasterAdmin && u.email !== "menulyofficial@gmail.com" && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="size-7 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-                                  onClick={() => setUserToDelete(u)}
-                                  title="Move to Trash (30-Day Soft Delete)"
-                                >
-                                  <Trash2 className="size-3.5" />
-                                </Button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ));
-                    })()}
-                  </tbody>
-                </table>
+                              <td className="px-4 py-3.5 text-right max-w-[260px]">
+                                {renderUserActions(u)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
               </div>
-              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* TAB: 1-CLICK STARTER MENU PACKS & AI ONBOARDING SETUP */}
         {activeTab === "starter-packs" && (
@@ -6427,27 +6809,27 @@ function AdminPage() {
         {/* RESTAURANT & OWNER FULL PROFILE (A TO Z DOSSIER)              */}
         {/* ============================================================= */}
         <Dialog open={Boolean(inspectingRestaurant)} onOpenChange={(open) => !open && setInspectingRestaurant(null)}>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto no-scrollbar p-6 rounded-3xl border-border bg-card space-y-5">
+          <DialogContent className="w-[95vw] sm:max-w-2xl max-h-[90vh] overflow-y-auto no-scrollbar p-4 sm:p-6 rounded-3xl border-border bg-card space-y-5">
             {inspectingRestaurant && (
               <>
                 <DialogHeader>
-                  <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">
-                    <div className="flex items-center gap-3">
-                      <div className="size-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary font-black text-lg">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-border/60 pb-3 pr-9">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="size-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary font-black text-lg shrink-0">
                         {inspectingRestaurant.name.charAt(0).toUpperCase()}
                       </div>
-                      <div>
-                        <DialogTitle className="font-serif font-black text-xl text-foreground">
+                      <div className="min-w-0">
+                        <DialogTitle className="font-serif font-black text-lg sm:text-xl text-foreground truncate">
                           {inspectingRestaurant.name}
                         </DialogTitle>
-                        <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
-                          <span>Owner Dossier &amp; Restaurant A to Z Profile</span>
+                        <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span>Owner: <strong className="text-foreground">{inspectingRestaurant.ownerName || "Owner"}</strong></span>
                           <span>•</span>
-                          <span className="font-mono text-primary font-semibold">/menu/{inspectingRestaurant.slug}</span>
+                          <span className="font-mono text-primary font-semibold truncate">/menu/{inspectingRestaurant.slug}</span>
                         </p>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0 self-start">
                       <span
                         className={cn(
                           "rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase",
@@ -6467,11 +6849,11 @@ function AdminPage() {
                   </div>
                 </DialogHeader>
 
-                {/* Section 1: Owner Contact Information (A-Z) */}
+                {/* Section 1: Owner & Restaurant Identity (A-Z) */}
                 <div className="space-y-3 rounded-2xl border border-border/80 bg-secondary/20 p-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                      <Users className="size-3.5 text-primary" /> Owner Information
+                      <Users className="size-3.5 text-primary" /> Owner &amp; Restaurant Info
                     </h4>
                     <span className="text-[10px] text-muted-foreground">
                       Joined: {inspectingRestaurant.joinedDate}
@@ -6479,17 +6861,26 @@ function AdminPage() {
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    {/* Full Name */}
+                    {/* Restaurant Name */}
+                    <div className="rounded-xl bg-card border border-border/70 p-3 space-y-1">
+                      <span className="text-[10px] font-bold text-muted-foreground uppercase">Restaurant / Cafe Name</span>
+                      <p className="font-bold text-foreground text-sm flex items-center gap-1.5 truncate">
+                        <Store className="size-3.5 text-primary shrink-0" />
+                        <span className="truncate">{inspectingRestaurant.name || "Not Provided"}</span>
+                      </p>
+                    </div>
+
+                    {/* Owner Full Name */}
                     <div className="rounded-xl bg-card border border-border/70 p-3 space-y-1">
                       <span className="text-[10px] font-bold text-muted-foreground uppercase">Owner Full Name</span>
-                      <p className="font-bold text-foreground text-sm flex items-center gap-1.5">
-                        <User className="size-3.5 text-primary" />
-                        <span>{inspectingRestaurant.ownerName || "Not Provided"}</span>
+                      <p className="font-bold text-foreground text-sm flex items-center gap-1.5 truncate">
+                        <User className="size-3.5 text-primary shrink-0" />
+                        <span className="truncate">{inspectingRestaurant.ownerName || "Not Provided"}</span>
                       </p>
                     </div>
 
                     {/* Email with 1-click Copy & Mailto */}
-                    <div className="rounded-xl bg-card border border-border/70 p-3 space-y-1">
+                    <div className="rounded-xl bg-card border border-border/70 p-3 space-y-1 sm:col-span-2">
                       <span className="text-[10px] font-bold text-muted-foreground uppercase">Registered Email</span>
                       <div className="flex items-center justify-between gap-1.5">
                         <p className="font-mono text-xs font-semibold text-foreground truncate select-all" title={inspectingRestaurant.ownerEmail}>

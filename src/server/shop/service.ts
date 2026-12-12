@@ -870,7 +870,7 @@ export async function createShopReview(
     createdAt: new Date().toISOString(),
   };
 
-  const reviews = await getShopReviews();
+  const reviews = [...(await getShopReviews())];
   reviews.unshift(newReview);
 
   await prisma.platformSetting.upsert({
@@ -883,9 +883,6 @@ export async function createShopReview(
       value: reviews as any,
     },
   });
-
-  cachedReviews = reviews;
-  cacheTimeReviews = Date.now();
 
   // Recalculate average rating & review count for the product
   const productReviews = reviews.filter((r) => r.productId === input.productId);
@@ -911,6 +908,9 @@ export async function createShopReview(
     cachedProducts = products;
     cacheTimeProducts = Date.now();
   }
+
+  cachedReviews = reviews;
+  cacheTimeReviews = Date.now();
 
   return { success: true, review: newReview };
 }

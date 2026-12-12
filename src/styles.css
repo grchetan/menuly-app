@@ -140,6 +140,12 @@
     -webkit-font-smoothing: antialiased;
   }
   h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0.01em; }
+  /* Keep all form inputs square across the UI without border-radius */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    border-radius: 0 !important;
+  }
 }
 
 header.fixed {

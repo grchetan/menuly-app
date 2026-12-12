@@ -282,9 +282,13 @@ export async function getOrCreateUserRestaurant(
       whatsapp: restaurant.whatsapp,
       address: restaurant.address,
       directions_url: restaurant.directionsUrl ?? null,
+      description: restaurant.description ?? null,
       hours: restaurant.hours,
       logo_url: restaurant.logoUrl,
       cover_url: restaurant.coverUrl,
+      galleryPhotos: Array.isArray(restaurant.galleryPhotos)
+        ? restaurant.galleryPhotos.filter((p: unknown): p is string => typeof p === "string")
+        : [],
       plan_slug: restaurant.planSlug,
       is_active: restaurant.isActive,
       is_pure_veg: restaurant.isPureVeg,
@@ -1024,7 +1028,8 @@ export async function bulkCreateTablesForRestaurant(
 
 export async function updateRestaurant(userId: string, data: Partial<RestaurantPayload>) {
   const restaurant = await prisma.restaurant.findFirst({
-    where: { ownerId: userId },
+    where: { ownerId: userId, deletedAt: null },
+    orderBy: { createdAt: "desc" },
   });
 
   if (!restaurant) {
@@ -1041,10 +1046,12 @@ export async function updateRestaurant(userId: string, data: Partial<RestaurantP
     data.slug = clean;
   }
 
+  const cleanRestName = data.name ? sanitizeText(data.name, 120) : undefined;
+
   const updated = await prisma.restaurant.update({
     where: { id: restaurant.id },
     data: {
-      ...(data.name ? { name: sanitizeText(data.name, 120) } : {}),
+      ...(cleanRestName ? { name: cleanRestName } : {}),
       ...(data.slug ? { slug: data.slug } : {}),
       ...(data.phone !== undefined ? { phone: sanitizePhone(data.phone) } : {}),
       ...(data.whatsapp !== undefined ? { whatsapp: sanitizePhone(data.whatsapp) } : {}),
@@ -1069,6 +1076,13 @@ export async function updateRestaurant(userId: string, data: Partial<RestaurantP
       ...(data.qrCorner ? { qrCorner: sanitizeColor(data.qrCorner, "#0f5132") } : {}),
     },
   });
+
+  if (cleanRestName) {
+    await prisma.user.updateMany({
+      where: { id: userId },
+      data: { restaurantName: cleanRestName },
+    }).catch(() => {});
+  }
 
   invalidatePublicMenuCache(restaurant.slug);
   if (data.slug) invalidatePublicMenuCache(data.slug);
@@ -1432,9 +1446,13 @@ export async function getPublicRestaurantMenu(slug: string, tableNumber?: string
       whatsapp: restaurant.whatsapp,
       address: restaurant.address,
       directions_url: restaurant.directionsUrl ?? null,
+      description: restaurant.description ?? null,
       hours: restaurant.hours,
       logo_url: restaurant.logoUrl,
       cover_url: restaurant.coverUrl,
+      galleryPhotos: Array.isArray(restaurant.galleryPhotos)
+        ? restaurant.galleryPhotos.filter((p: unknown): p is string => typeof p === "string")
+        : [],
       is_pure_veg: restaurant.isPureVeg,
       qr_fg: restaurant.qrFg,
       qr_bg: restaurant.qrBg,
@@ -1511,11 +1529,12 @@ export async function getAllRestaurantsForAdmin() {
     id: r.id,
     name: r.name,
     slug: r.slug,
-    ownerName: r.owner?.fullName || "Owner",
+    ownerName: r.owner?.fullName?.trim() || r.owner?.email?.split("@")[0] || "Owner",
     ownerEmail: r.owner?.email || "N/A",
     phone: r.owner?.phone || r.phone || "",
     whatsapp: r.whatsapp || r.phone || r.owner?.phone || "",
     address: r.address || "",
+    directionsUrl: r.directionsUrl || "",
     city: r.address ? r.address.split(",").slice(-1)[0]?.trim() || "India" : "India",
     hours: r.hours || "",
     dishCount: r._count.menuItems,

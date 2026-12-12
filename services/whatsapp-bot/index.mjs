@@ -261,29 +261,55 @@ app.get("/status", (req, res) => {
   });
 });
 
-// 3. Send OTP Endpoint (Strict Authentication & Rate Limiting)
-app.post("/send-otp", async (req, res) => {
+// Shared Auth, Rate-Limit, Connection & Phone Normalization Helpers
+function authorizeAndCheckGateway(req, res) {
   const clientIp = req.ip || req.socket.remoteAddress || "global";
   const authHeader = req.headers["x-api-key"];
 
   // Strictly enforce Server-to-Server Secret Header
   if (!API_SECRET || authHeader !== API_SECRET) {
-    return res.status(401).json({ success: false, error: "Unauthorized: Invalid API Key" });
+    res.status(401).json({ success: false, error: "Unauthorized: Invalid API Key" });
+    return false;
   }
 
-  // Rate Limiting: Max 20 OTP dispatches per minute per IP
+  // Rate Limiting: Max 30 dispatches per minute per IP
   const currentCount = (ipRequestCounts.get(clientIp) || 0) + 1;
   ipRequestCounts.set(clientIp, currentCount);
-  if (currentCount > 20) {
-    return res.status(429).json({ success: false, error: "Too many requests. Please wait." });
+  if (currentCount > 30) {
+    res.status(429).json({ success: false, error: "Too many requests. Please wait." });
+    return false;
   }
 
   if (!isConnected || !sock) {
-    return res.status(503).json({
+    res.status(503).json({
       success: false,
       error: "WhatsApp bot is not connected yet.",
     });
+    return false;
   }
+
+  return true;
+}
+
+function formatWhatsAppRecipient(phone) {
+  let cleanNumber = String(phone || "").replace(/\D/g, "");
+  if (cleanNumber.length === 10) {
+    cleanNumber = `91${cleanNumber}`;
+  } else if (cleanNumber.length === 11 && cleanNumber.startsWith("0")) {
+    cleanNumber = `91${cleanNumber.slice(1)}`;
+  }
+  if (cleanNumber.length < 10) {
+    return null;
+  }
+  return {
+    cleanNumber,
+    jid: `${cleanNumber}@s.whatsapp.net`,
+  };
+}
+
+// 3. Send OTP Endpoint (Strict Authentication & Rate Limiting)
+app.post("/send-otp", async (req, res) => {
+  if (!authorizeAndCheckGateway(req, res)) return;
 
   const { phone, otp, type = "SIGNUP" } = req.body;
 
@@ -291,17 +317,11 @@ app.post("/send-otp", async (req, res) => {
     return res.status(400).json({ success: false, error: "Missing required fields: phone and otp" });
   }
 
-  // Format and clean phone number (e.g. +91 98765-43210 -> 919876543210)
-  let cleanNumber = String(phone).replace(/\D/g, "");
-
-  // If standard 10-digit Indian number without country code, prefix 91
-  if (cleanNumber.length === 10) {
-    cleanNumber = `91${cleanNumber}`;
-  } else if (cleanNumber.length === 11 && cleanNumber.startsWith("0")) {
-    cleanNumber = `91${cleanNumber.slice(1)}`;
+  const target = formatWhatsAppRecipient(phone);
+  if (!target) {
+    return res.status(400).json({ success: false, error: "Invalid recipient phone number" });
   }
-
-  const jid = `${cleanNumber}@s.whatsapp.net`;
+  const { cleanNumber, jid } = target;
 
   let actionTitle = "Account Verification";
   let purposeDescription = "Your single-use verification code is:";
@@ -348,6 +368,47 @@ _Visit: https://www.menulyindia.online_`;
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     console.error(`[WhatsApp OTP Error] Failed to send to +${cleanNumber}:`, errorMsg);
+
+    return res.status(500).json({
+      success: false,
+      error: errorMsg,
+      phone: cleanNumber,
+    });
+  }
+});
+
+// 4. Send Custom Alert / Notification Message Endpoint (Strictly Protected by API Secret)
+app.post("/send-message", async (req, res) => {
+  if (!authorizeAndCheckGateway(req, res)) return;
+
+  const { phone, text } = req.body || {};
+  const cleanText = typeof text === "string" ? text.trim().slice(0, 2500) : "";
+
+  if (!phone || !cleanText) {
+    return res.status(400).json({ success: false, error: "Missing required fields: phone and text" });
+  }
+
+  const target = formatWhatsAppRecipient(phone);
+  if (!target) {
+    return res.status(400).json({ success: false, error: "Invalid recipient phone number" });
+  }
+  const { cleanNumber, jid } = target;
+
+  try {
+    const result = await sock.sendMessage(jid, { text: cleanText });
+    totalMessagesSent++;
+
+    console.log(`[WhatsApp Message] Sent notification to +${cleanNumber}`);
+
+    return res.json({
+      success: true,
+      messageId: result?.key?.id,
+      phone: cleanNumber,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : String(err);
+    console.error(`[WhatsApp Message Error] Failed to send to +${cleanNumber}:`, errorMsg);
 
     return res.status(500).json({
       success: false,

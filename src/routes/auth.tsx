@@ -1388,7 +1388,7 @@ function AuthPage() {
                         <InputOTPGroup className="gap-2 sm:gap-2.5">
                           <InputOTPSlot
                             index={0}
-                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-xl ${
+                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-none ${
                               otpType === "PASSWORD_RESET" && resetChannel === "phone"
                                 ? "focus:border-emerald-500"
                                 : "focus:border-primary"
@@ -1396,7 +1396,7 @@ function AuthPage() {
                           />
                           <InputOTPSlot
                             index={1}
-                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-xl ${
+                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-none ${
                               otpType === "PASSWORD_RESET" && resetChannel === "phone"
                                 ? "focus:border-emerald-500"
                                 : "focus:border-primary"
@@ -1404,7 +1404,7 @@ function AuthPage() {
                           />
                           <InputOTPSlot
                             index={2}
-                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-xl ${
+                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-none ${
                               otpType === "PASSWORD_RESET" && resetChannel === "phone"
                                 ? "focus:border-emerald-500"
                                 : "focus:border-primary"
@@ -1412,7 +1412,7 @@ function AuthPage() {
                           />
                           <InputOTPSlot
                             index={3}
-                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-xl ${
+                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-none ${
                               otpType === "PASSWORD_RESET" && resetChannel === "phone"
                                 ? "focus:border-emerald-500"
                                 : "focus:border-primary"
@@ -1420,7 +1420,7 @@ function AuthPage() {
                           />
                           <InputOTPSlot
                             index={4}
-                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-xl ${
+                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-none ${
                               otpType === "PASSWORD_RESET" && resetChannel === "phone"
                                 ? "focus:border-emerald-500"
                                 : "focus:border-primary"
@@ -1428,7 +1428,7 @@ function AuthPage() {
                           />
                           <InputOTPSlot
                             index={5}
-                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-xl ${
+                            className={`size-11 sm:size-12 text-lg font-bold border-2 rounded-none ${
                               otpType === "PASSWORD_RESET" && resetChannel === "phone"
                                 ? "focus:border-emerald-500"
                                 : "focus:border-primary"
@@ -1677,12 +1677,12 @@ function AuthPage() {
                     <div className="flex justify-center py-2">
                       <InputOTP maxLength={6} value={otp} onChange={(value) => setOtp(value)}>
                         <InputOTPGroup className="gap-2 sm:gap-2.5">
-                          <InputOTPSlot index={0} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
-                          <InputOTPSlot index={1} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
-                          <InputOTPSlot index={2} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
-                          <InputOTPSlot index={3} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
-                          <InputOTPSlot index={4} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
-                          <InputOTPSlot index={5} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
+                          <InputOTPSlot index={0} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
+                          <InputOTPSlot index={1} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
+                          <InputOTPSlot index={2} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
+                          <InputOTPSlot index={3} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
+                          <InputOTPSlot index={4} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
+                          <InputOTPSlot index={5} className="size-11 sm:size-12 text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
                         </InputOTPGroup>
                       </InputOTP>
                     </div>

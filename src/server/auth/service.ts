@@ -12,7 +12,7 @@ import {
   type TokenPayload,
 } from "./security";
 import { sendOtpEmail } from "../email/mailer";
-import { sendWhatsAppOtp } from "../whatsapp/sender";
+import { sendWhatsAppOtp, notifyAdminNewUserRegistration } from "../whatsapp/sender";
 import { checkRateLimit, AuthRateLimits } from "./rate-limiter";
 import { sanitizePublicRole, type UserRole } from "./rbac";
 import { sanitizeUrl, sanitizeText } from "../security/sanitize";
@@ -285,10 +285,26 @@ export async function verifyUserOtp(params: {
       // Remove from pending registrations
       await pendingRegistrationStore.delete(normalized);
       await userStore.recordLogin({ userId: user.id, email: user.email, method: "SIGNUP_EMAIL" });
+      await notifyAdminNewUserRegistration({
+        event: "NEW_SIGNUP",
+        email: user.email,
+        fullName: user.fullName,
+        restaurantName: user.restaurantName ?? pending.restaurantName,
+        phone: user.phone,
+        signupMethod: "Email & OTP",
+      });
     } else if (!user.isVerified) {
       user = (await userStore.update(user.id, { isVerified: true })) || user;
       await pendingRegistrationStore.delete(normalized);
       await userStore.recordLogin({ userId: user.id, email: user.email, method: "SIGNUP_EMAIL" });
+      await notifyAdminNewUserRegistration({
+        event: "NEW_SIGNUP",
+        email: user.email,
+        fullName: user.fullName,
+        restaurantName: user.restaurantName,
+        phone: user.phone,
+        signupMethod: "Email & OTP",
+      });
     }
 
     const payload: TokenPayload = {
@@ -511,6 +527,7 @@ export async function verifyPhoneVerificationOtp(params: {
       };
     }
 
+    const hadPhoneBefore = Boolean(user.phone && user.phone.trim());
     const cleanRestName = restaurantName ? sanitizeText(restaurantName, 120) : "";
     const updatedUser =
       (await userStore.update(user.id, {
@@ -550,6 +567,17 @@ export async function verifyPhoneVerificationOtp(params: {
       } catch (e) {
         console.warn("[Phone Link Sync Warning]:", e);
       }
+    }
+
+    if (!hadPhoneBefore) {
+      await notifyAdminNewUserRegistration({
+        event: "PHONE_LINKED",
+        email: updatedUser.email,
+        fullName: updatedUser.fullName,
+        restaurantName: cleanRestName || updatedUser.restaurantName,
+        phone: updatedUser.phone || formattedPhone,
+        signupMethod: "WhatsApp Setup (Step 2)",
+      });
     }
 
     const freshPayload: TokenPayload = {
@@ -1127,6 +1155,7 @@ export async function updateUserProfile(params: {
   directionsUrl?: string | null;
   description?: string | null;
   hours?: string | null;
+  galleryPhotos?: string[];
 }): Promise<ServiceResult<{ user: TokenPayload; token: string }>> {
   const {
     userId,
@@ -1141,6 +1170,7 @@ export async function updateUserProfile(params: {
     directionsUrl,
     description,
     hours,
+    galleryPhotos,
   } = params;
 
   const user = await userStore.findById(userId);
@@ -1161,30 +1191,52 @@ export async function updateUserProfile(params: {
     }
   }
 
+  const cleanRestName = restaurantName !== undefined && restaurantName.trim() ? sanitizeText(restaurantName, 120) : undefined;
   const updatedUser = await userStore.update(userId, {
     fullName: fullName !== undefined ? fullName.trim() : user.fullName,
     email: normalizedEmail,
     phone: phone !== undefined ? phone.trim() : user.phone,
+    ...(cleanRestName ? { restaurantName: cleanRestName } : {}),
   });
 
   if (Boolean(process.env["DATABASE_URL"])) {
     try {
-      const rest = await prisma.restaurant.findFirst({ where: { ownerId: userId } });
+      const rest = await prisma.restaurant.findFirst({
+        where: { ownerId: userId, deletedAt: null },
+        orderBy: { createdAt: "desc" },
+      });
       if (rest) {
+        const updateData = {
+          ...(cleanRestName ? { name: cleanRestName } : {}),
+          ...(phone !== undefined ? { phone: phone.trim() } : {}),
+          ...(whatsapp !== undefined ? { whatsapp: whatsapp.trim() } : {}),
+          ...(logoUrl !== undefined ? { logoUrl: logoUrl ? sanitizeUrl(logoUrl) : null } : {}),
+          ...(coverUrl !== undefined ? { coverUrl: coverUrl ? sanitizeUrl(coverUrl) : null } : {}),
+          ...(address !== undefined ? { address: address ? address.trim() : null } : {}),
+          ...(directionsUrl !== undefined ? { directionsUrl: directionsUrl ? sanitizeUrl(directionsUrl) : null } : {}),
+          ...(description !== undefined ? { description: description ? description.trim() : null } : {}),
+          ...(hours !== undefined ? { hours: hours ? hours.trim() : null } : {}),
+          ...(Array.isArray(galleryPhotos)
+            ? {
+                galleryPhotos: galleryPhotos
+                  .filter((u): u is string => typeof u === "string")
+                  .map((u) => sanitizeUrl(u))
+                  .filter((u): u is string => Boolean(u))
+                  .slice(0, 8),
+              }
+            : {}),
+        };
         await prisma.restaurant.update({
           where: { id: rest.id },
-          data: {
-            ...(restaurantName ? { name: restaurantName.trim() } : {}),
-            ...(phone !== undefined ? { phone: phone.trim() } : {}),
-            ...(whatsapp !== undefined ? { whatsapp: whatsapp.trim() } : {}),
-            ...(logoUrl !== undefined ? { logoUrl: logoUrl || null } : {}),
-            ...(coverUrl !== undefined ? { coverUrl: coverUrl || null } : {}),
-            ...(address !== undefined ? { address: address ? address.trim() : null } : {}),
-            ...(directionsUrl !== undefined ? { directionsUrl: directionsUrl ? sanitizeUrl(directionsUrl) : null } : {}),
-            ...(description !== undefined ? { description: description ? description.trim() : null } : {}),
-            ...(hours !== undefined ? { hours: hours ? hours.trim() : null } : {}),
-          },
+          data: updateData,
         });
+        if (cleanRestName) {
+          // Keep any linked active restaurants for this owner synchronized with the updated cafe name
+          await prisma.restaurant.updateMany({
+            where: { ownerId: userId, deletedAt: null, id: { not: rest.id } },
+            data: { name: cleanRestName },
+          });
+        }
         invalidatePublicMenuCache(rest.slug);
         invalidateUserRestaurantCache(userId);
       }

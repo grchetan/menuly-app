@@ -358,6 +358,10 @@ export const userStore = {
       deletedAt: Date | null;
     }>
   ): Promise<StoredUser | null> {
+    const canUseRemoteDb =
+      isPrismaAvailable() ||
+      Boolean(process.env["DATABASE_URL"] && !process.env["DATABASE_URL"].includes("localhost:5432"));
+
     if (isPrismaAvailable()) {
       try {
         const u = await prisma.user.update({
@@ -370,12 +374,16 @@ export const userStore = {
           email: u.email,
           passwordHash: u.passwordHash,
           fullName: u.fullName,
+          restaurantName: u.restaurantName ?? null,
           phone: u.phone,
           role: u.role as UserRole,
           isVerified: u.isVerified,
           isBanned: u.isBanned ?? false,
           banReason: u.banReason ?? null,
           deletedAt: u.deletedAt ?? null,
+          loginCount: u.loginCount ?? 0,
+          lastLoginAt: u.lastLoginAt ?? null,
+          lastLoginMethod: u.lastLoginMethod ?? null,
           createdAt: u.createdAt,
           updatedAt: u.updatedAt,
         };
@@ -400,6 +408,37 @@ export const userStore = {
           devUsers.set(email, updated);
         }
         return updated;
+      }
+    }
+
+    // Vitest DB-seeded fallback matching findById so PostgreSQL integration tests persist updates cleanly
+    if (canUseRemoteDb) {
+      try {
+        const u = await prisma.user.update({
+          where: { id },
+          data,
+        });
+        emailCheckFastCache.delete(u.email.toLowerCase().trim());
+        return {
+          id: u.id,
+          email: u.email,
+          passwordHash: u.passwordHash,
+          fullName: u.fullName,
+          restaurantName: u.restaurantName ?? null,
+          phone: u.phone,
+          role: u.role as UserRole,
+          isVerified: u.isVerified,
+          isBanned: u.isBanned ?? false,
+          banReason: u.banReason ?? null,
+          deletedAt: u.deletedAt ?? null,
+          loginCount: u.loginCount ?? 0,
+          lastLoginAt: u.lastLoginAt ?? null,
+          lastLoginMethod: u.lastLoginMethod ?? null,
+          createdAt: u.createdAt,
+          updatedAt: u.updatedAt,
+        };
+      } catch {
+        // Ignore fallback update errors
       }
     }
     return null;

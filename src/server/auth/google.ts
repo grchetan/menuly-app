@@ -7,6 +7,7 @@ import {
   type TokenPayload,
 } from "./security";
 import { checkRateLimit, AuthRateLimits } from "./rate-limiter";
+import { notifyAdminNewUserRegistration } from "../whatsapp/sender";
 
 export interface GoogleUserPayload {
   email: string;
@@ -348,6 +349,15 @@ export async function handleGoogleAuth(params: {
     method: "SIGNUP_GOOGLE",
     clientIp,
     userAgent,
+  });
+
+  await notifyAdminNewUserRegistration({
+    event: "NEW_SIGNUP",
+    email: newUser.email,
+    fullName: newUser.fullName,
+    restaurantName: newUser.restaurantName,
+    phone: newUser.phone,
+    signupMethod: "Google One-Click",
   });
 
   return {

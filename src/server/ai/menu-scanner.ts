@@ -280,7 +280,7 @@ export async function applyScannedMenuToRestaurant(params: {
         });
       }
     }
-  });
+  }, { maxWait: 10000, timeout: 20000 });
 
   // Bust caches so live digital menu reflects the imported dishes instantly
   invalidatePublicMenuCache(restaurant.slug);

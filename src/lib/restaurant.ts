@@ -381,9 +381,9 @@ export async function uploadImage(
 ): Promise<UploadImageResult> {
   const isLogo = type === "logo";
   const compressed = await compressImage(file, {
-    maxWidth: isLogo ? 400 : 800,
-    maxHeight: isLogo ? 400 : 800,
-    quality: 0.74,
+    maxWidth: isLogo ? 512 : 800,
+    maxHeight: isLogo ? 512 : 800,
+    quality: isLogo ? 0.84 : 0.74,
   });
 
   return {

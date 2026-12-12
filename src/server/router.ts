@@ -701,6 +701,7 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         directionsUrl: body.directionsUrl,
         description: body.description,
         hours: body.hours,
+        ...(Array.isArray(body.galleryPhotos) ? { galleryPhotos: body.galleryPhotos } : {}),
       });
       return json(res, res.status);
     }
@@ -1881,6 +1882,7 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
             createdAt: true,
             restaurants: {
               where: { deletedAt: null },
+              orderBy: { createdAt: "desc" },
               select: {
                 id: true,
                 name: true,

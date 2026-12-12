@@ -280,6 +280,32 @@ function RestaurantStorefrontPage() {
     return restaurant.categories.flatMap((cat) => cat.items);
   }, [restaurant]);
 
+  // Curated Ambience & Gallery items (prefers owner-uploaded gallery photos, otherwise shows restaurant cover & signature dish photos)
+  const galleryItems = useMemo(() => {
+    if (!restaurant) return [];
+    if (restaurant.galleryPhotos && restaurant.galleryPhotos.length > 0) {
+      return restaurant.galleryPhotos.map((url, idx) => ({
+        url,
+        title: `${restaurant.name} photo ${idx + 1}`,
+      }));
+    }
+    const items: Array<{ url: string; title: string }> = [];
+    const seen = new Set<string>();
+    if (restaurant.coverUrl && restaurant.coverUrl.trim()) {
+      const optimizedCover = getOptimizedBannerUrl(restaurant.coverUrl, restaurant.slug, 900);
+      seen.add(optimizedCover);
+      items.push({ url: optimizedCover, title: `${restaurant.name} ambience` });
+    }
+    for (const dish of allDishes) {
+      if (dish.imageUrl && dish.imageUrl.trim() && !seen.has(dish.imageUrl)) {
+        seen.add(dish.imageUrl);
+        items.push({ url: dish.imageUrl, title: dish.name });
+        if (items.length >= 8) break;
+      }
+    }
+    return items;
+  }, [restaurant, allDishes]);
+
   // Dynamic Open / Closed
   const openStatus = isOpenNow(restaurant?.hours);
 
@@ -749,10 +775,10 @@ function RestaurantStorefrontPage() {
               </div>
             </div>
 
-            {/* Right 4 Columns: Interactive Live QR Stand Card & Ambience Photo Gallery */}
-            <div className="lg:col-span-4 space-y-6">
+            {/* Right 4 Columns: Interactive Live QR Stand Card Only (Never overlapped by sibling cards) */}
+            <div className="lg:col-span-4">
               {/* 1. Live Interactive QR Stand */}
-              <div className="sticky top-24 rounded-3xl border border-border/80 bg-card p-6 shadow-soft space-y-5">
+              <div className="lg:sticky lg:top-24 rounded-3xl border border-border/80 bg-card p-6 shadow-soft space-y-5">
                 <div className="text-center space-y-1">
                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-rose-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30 shadow-xs">
                     <span className="relative flex size-2 items-center justify-center">
@@ -802,61 +828,74 @@ function RestaurantStorefrontPage() {
                   </p>
                 </div>
               </div>
-
-              {/* 2. Restaurant Ambience & Gallery Section */}
-              <div className="rounded-3xl border border-border/80 bg-card p-6 shadow-soft space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-border/60">
-                  <h3 className="font-display text-base font-bold text-foreground flex items-center gap-2">
-                    <ImageIcon className="size-4 text-primary" />
-                    <span>Ambience & Gallery</span>
-                  </h3>
-                  {restaurant.galleryPhotos.length > 0 && (
-                    <span className="text-xs font-semibold text-muted-foreground">
-                      {restaurant.galleryPhotos.length} photos
-                    </span>
-                  )}
-                </div>
-
-                {restaurant.galleryPhotos.length > 0 ? (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {restaurant.galleryPhotos.map((photoUrl, index) => (
-                      <div
-                        key={index}
-                        onClick={() =>
-                          setLightboxImage({
-                            url: photoUrl,
-                            title: `${restaurant.name} photo ${index + 1}`,
-                          })
-                        }
-                        className="group relative h-28 rounded-xl overflow-hidden bg-muted cursor-zoom-in border border-border/60 shadow-xs"
-                      >
-                        <img
-                          src={photoUrl}
-                          alt={`${restaurant.name} gallery ${index + 1}`}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
-                          <Maximize2 className="size-4" />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-border/70 p-6 text-center space-y-2">
-                    <ImageIcon className="size-8 mx-auto text-muted-foreground/40" />
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      Ambience and restaurant photos are being curated for this storefront. Check back soon!
-                    </p>
-                  </div>
-                )}
-              </div>
             </div>
           </div>
 
           {/* ------------------------------------------------------------- */}
+          {/* FULL-WIDTH RESPONSIVE AMBIENCE & GALLERY SECTION               */}
+          {/* ------------------------------------------------------------- */}
+          <section
+            aria-label="Ambience and Gallery"
+            className="mt-10 rounded-3xl border border-border/80 bg-card p-5 sm:p-7 shadow-soft space-y-5"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-border/60">
+              <div>
+                <h2 className="font-display text-lg sm:text-xl font-black text-foreground flex items-center gap-2">
+                  <ImageIcon className="size-5 text-primary shrink-0" />
+                  <span>Ambience &amp; Gallery</span>
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Explore {restaurant.name}&apos;s space, atmosphere, and visual highlights — tap any photo to zoom
+                </p>
+              </div>
+              {galleryItems.length > 0 && (
+                <span className="inline-flex items-center self-start sm:self-auto rounded-full bg-secondary/80 border border-border/70 px-3 py-1 text-xs font-semibold text-foreground">
+                  {galleryItems.length} {galleryItems.length === 1 ? "photo" : "photos"}
+                </span>
+              )}
+            </div>
+
+            {galleryItems.length > 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+                {galleryItems.map((item, index) => (
+                  <button
+                    key={`${item.url}-${index}`}
+                    type="button"
+                    onClick={() =>
+                      setLightboxImage({
+                        url: item.url,
+                        title: item.title,
+                      })
+                    }
+                    className="group relative aspect-[4/3] w-full rounded-2xl overflow-hidden bg-muted cursor-zoom-in border border-border/70 shadow-xs text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <img
+                      src={item.url}
+                      alt={item.title}
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end justify-between p-2.5 text-white">
+                      <span className="text-[11px] font-semibold truncate pr-2">{item.title}</span>
+                      <Maximize2 className="size-4 shrink-0" />
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-border/70 bg-muted/20 p-6 sm:p-8 text-center space-y-2">
+                <ImageIcon className="size-8 mx-auto text-muted-foreground/45" />
+                <p className="text-xs sm:text-sm font-medium text-muted-foreground max-w-md mx-auto leading-relaxed">
+                  Ambience and restaurant photos are being curated for this storefront. Check back soon!
+                </p>
+              </div>
+            )}
+          </section>
+
+          {/* ------------------------------------------------------------- */}
           {/* BOTTOM PROMOTIONAL CTA FOR RESTAURANT OWNERS                  */}
           {/* ------------------------------------------------------------- */}
-          <section className="mt-20 rounded-3xl border border-primary/25 bg-gradient-to-b from-primary/10 via-card to-card p-8 sm:p-12 text-center shadow-soft">
+          <section className="mt-12 rounded-3xl border border-primary/25 bg-gradient-to-b from-primary/10 via-card to-card p-8 sm:p-12 text-center shadow-soft">
             <div className="size-14 mx-auto rounded-2xl bg-primary text-primary-foreground flex items-center justify-center shadow-md mb-4">
               <Sparkles className="size-7" />
             </div>

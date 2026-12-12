@@ -32,6 +32,8 @@ import {
   Shield,
   FileText,
   Palette,
+  Plus,
+  X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -151,9 +153,12 @@ function ProfilePage() {
   const [description, setDescription] = useState("");
   const [logo, setLogo] = useState<string | null>(null);
   const [logoSummary, setLogoSummary] = useState<string | null>(null);
+  const [isCompressingLogo, setIsCompressingLogo] = useState(false);
   const [coverImage, setCoverImage] = useState<string | null>(null);
   const [coverSummary, setCoverSummary] = useState<string | null>(null);
   const [isCompressingCover, setIsCompressingCover] = useState(false);
+  const [galleryPhotos, setGalleryPhotos] = useState<string[]>([]);
+  const [isCompressingGallery, setIsCompressingGallery] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Phone WhatsApp OTP Verification States
@@ -240,6 +245,7 @@ function ProfilePage() {
       if (restaurant.description) setDescription(restaurant.description);
       if (restaurant.logo_url) setLogo(restaurant.logo_url);
       if (restaurant.cover_url) setCoverImage(restaurant.cover_url);
+      if (Array.isArray(restaurant.galleryPhotos)) setGalleryPhotos(restaurant.galleryPhotos);
     }
   }, [restaurant, verifiedPhone]);
 
@@ -376,14 +382,50 @@ function ProfilePage() {
   // Handle Logo Upload in Profile
   async function onLogo(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
-    if (!f) return;
+    e.target.value = "";
+    if (!f || isCompressingLogo) return;
+    setIsCompressingLogo(true);
     try {
       const res = await uploadImage(f, "logo");
       setLogo(res.url);
       setLogoSummary(res.summary);
-      toast.success(`Restaurant logo compressed & updated! (${res.summary})`);
+      toast.success(`Restaurant image / logo updated! (${res.summary})`);
     } catch (err) {
       toast.error((err as Error).message);
+    } finally {
+      setIsCompressingLogo(false);
+    }
+  }
+
+  // Handle Ambience / Gallery Photo Upload (up to 8 photos)
+  async function onAddGalleryPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (files.length === 0 || isCompressingGallery) return;
+    const remainingSlots = Math.max(0, 8 - galleryPhotos.length);
+    if (remainingSlots <= 0) {
+      toast.info("Maximum 8 gallery photos allowed. Remove one before adding more.");
+      return;
+    }
+
+    setIsCompressingGallery(true);
+    try {
+      const added: string[] = [];
+      for (const file of files.slice(0, remainingSlots)) {
+        const res = await compressImage(file, {
+          maxWidth: 1200,
+          maxHeight: 900,
+          quality: 0.8,
+          mimeType: "image/webp",
+        });
+        added.push(res.dataUrl);
+      }
+      setGalleryPhotos((prev) => [...prev, ...added].slice(0, 8));
+      toast.success(`Added ${added.length} ambience photo${added.length === 1 ? "" : "s"}! Click Save Profile Details to publish.`);
+    } catch (err) {
+      toast.error((err as Error).message || "Failed to process gallery image");
+    } finally {
+      setIsCompressingGallery(false);
     }
   }
 
@@ -422,6 +464,7 @@ function ProfilePage() {
               cachedMenu.restaurant.description = description.trim() || null;
               cachedMenu.restaurant.logo_url = logo;
               cachedMenu.restaurant.cover_url = coverImage;
+              cachedMenu.restaurant.galleryPhotos = galleryPhotos;
               localStorage.setItem("menuly_cached_full_menu", JSON.stringify(cachedMenu));
             }
           }
@@ -441,6 +484,7 @@ function ProfilePage() {
             phone: verifiedPhone || undefined,
             logoUrl: logo,
             coverUrl: coverImage,
+            galleryPhotos,
             address: address.trim() || null,
             directionsUrl: directionsUrl.trim() || null,
             description: description.trim() || null,
@@ -469,6 +513,7 @@ function ProfilePage() {
           description: description.trim() || null,
           logoUrl: logo,
           coverUrl: coverImage,
+          galleryPhotos,
         });
       }
 
@@ -558,11 +603,19 @@ function ProfilePage() {
         <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-primary/5 p-4 sm:p-6 lg:p-7 shadow-soft">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-6">
             <div className="flex items-center gap-3.5 sm:gap-5 w-full sm:w-auto min-w-0">
-              {/* Avatar circle with initials */}
-              <div className="relative size-14 sm:size-18 shrink-0 overflow-hidden rounded-2xl bg-gradient-to-tr from-primary to-accent p-0.5 shadow-sm">
-                <div className="flex size-full items-center justify-center rounded-[14px] bg-card font-display text-xl sm:text-2xl font-black text-foreground">
-                  {(fullName || restaurant?.name || "R").charAt(0).toUpperCase()}
-                </div>
+              {/* Square Restaurant Brand Logo / Avatar */}
+              <div className="relative size-14 sm:size-18 shrink-0 overflow-hidden rounded-none border-2 border-primary/30 bg-card shadow-sm flex items-center justify-center">
+                {logo ? (
+                  <img
+                    src={logo}
+                    alt={restaurantName || "Restaurant Logo"}
+                    className="size-full object-cover"
+                  />
+                ) : (
+                  <div className="flex size-full items-center justify-center bg-primary/10 font-display text-xl sm:text-2xl font-black text-foreground">
+                    {(restaurantName || fullName || "R").charAt(0).toUpperCase()}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1 min-w-0 flex-1">
@@ -685,7 +738,7 @@ function ProfilePage() {
                       placeholder="e.g. Rajesh Sharma"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
-                      className="pl-10 h-10 rounded-xl text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
+                      className="pl-10 h-10 rounded-none text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
                     />
                     <User className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
                   </div>
@@ -703,7 +756,7 @@ function ProfilePage() {
                       placeholder="e.g. Royal Spice Dining"
                       value={restaurantName}
                       onChange={(e) => setRestaurantName(e.target.value)}
-                      className="pl-10 h-10 rounded-xl text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
+                      className="pl-10 h-10 rounded-none text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
                     />
                     <Store className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
                   </div>
@@ -722,14 +775,14 @@ function ProfilePage() {
                       placeholder="owner@restaurant.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="pl-10 h-10 rounded-xl text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
+                      className="pl-10 h-10 rounded-none text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
                     />
                     <Mail className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
                   </div>
                 </div>
 
                 {/* Contact & WhatsApp Phone Number */}
-                <div className="space-y-2 rounded-2xl border border-border/80 bg-muted/20 p-3 sm:p-3.5">
+                <div className="space-y-2 border border-border/80 bg-muted/20 p-3 sm:p-3.5 rounded-none">
                   <div className="flex items-center justify-between gap-1.5">
                     <Label htmlFor="profilePhone" className="text-xs font-bold text-foreground flex items-center gap-1.5">
                       <Smartphone className="size-3.5 text-primary" /> Contact & WhatsApp Number
@@ -753,7 +806,7 @@ function ProfilePage() {
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       className={cn(
-                        "pl-10 h-10 rounded-xl text-base sm:text-sm bg-background font-mono tracking-wide",
+                        "pl-10 h-10 rounded-none text-base sm:text-sm bg-background font-mono tracking-wide",
                         isPhoneVerified
                           ? "border-emerald-500/40 focus:border-emerald-500"
                           : isPhoneChanged && parsedPhone.isValid
@@ -819,7 +872,7 @@ function ProfilePage() {
                       placeholder="e.g. 14, MG Road, Indore, Madhya Pradesh"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      className="pl-10 h-10 rounded-xl text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
+                      className="pl-10 h-10 rounded-none text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
                     />
                     <MapPin className="absolute left-3.5 top-3 size-4 text-muted-foreground pointer-events-none" />
                   </div>
@@ -849,7 +902,7 @@ function ProfilePage() {
                       placeholder="https://maps.app.goo.gl/... or https://www.google.com/maps/..."
                       value={directionsUrl}
                       onChange={(e) => setDirectionsUrl(e.target.value)}
-                      className="pl-10 h-10 rounded-xl text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
+                      className="pl-10 h-10 rounded-none text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
                     />
                     <Navigation className="absolute left-3.5 top-3 size-4 text-muted-foreground pointer-events-none" />
                   </div>
@@ -869,17 +922,22 @@ function ProfilePage() {
                     placeholder="e.g. Authentic charcoal tandoori specials, artisanal rooftop cafe dining, and slow-cooked curries."
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    className="w-full rounded-xl p-3 text-base sm:text-sm bg-background border border-border/80 focus:border-primary/50 resize-none outline-none leading-relaxed"
+                    className="w-full rounded-none p-3 text-base sm:text-sm bg-background border border-border/80 focus:border-primary/50 resize-none outline-none leading-relaxed"
                   />
                 </div>
 
-                {/* Restaurant Brand Logo Upload (Fully Responsive) */}
+                {/* Add Restaurant Image / Logo Upload (Crisp Square Input Box) */}
                 <div className="space-y-2 pt-2 border-t border-border/60">
-                  <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                    <ImageIcon className="size-3.5 text-primary" /> Restaurant Logo & Monogram
-                  </Label>
-                  <div className="rounded-2xl border border-border/80 bg-muted/20 p-3 sm:p-4 flex items-center gap-3.5">
-                    <div className="relative size-14 sm:size-16 shrink-0 overflow-hidden rounded-2xl border border-border/80 bg-background shadow-xs flex items-center justify-center">
+                  <div>
+                    <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                      <ImageIcon className="size-3.5 text-primary" /> Add Restaurant Image / Logo
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground mt-0.5">
+                      Add your restaurant image or brand logo — shown on your live QR menu, storefront &amp; table QR stands
+                    </p>
+                  </div>
+                  <div className="border border-border/80 bg-muted/20 p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3.5 rounded-none">
+                    <div className="relative size-16 sm:size-20 shrink-0 overflow-hidden rounded-none border border-border bg-background shadow-xs flex items-center justify-center">
                       {logo ? (
                         <img
                           src={logo}
@@ -887,18 +945,34 @@ function ProfilePage() {
                           className="size-full object-cover"
                         />
                       ) : (
-                        <div className="size-full bg-primary/10 flex flex-col items-center justify-center text-primary font-bold">
-                          <ImageIcon className="size-5 text-primary/60" />
+                        <div className="size-full bg-primary/5 flex flex-col items-center justify-center text-primary/70 gap-1">
+                          <ImageIcon className="size-5" />
+                          <span className="text-[9px] font-bold uppercase tracking-wider">Logo</span>
                         </div>
                       )}
                     </div>
 
-                    <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex-1 min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <label className="cursor-pointer">
-                          <input type="file" accept="image/*" className="hidden" onChange={onLogo} />
-                          <span className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-card px-3 text-xs font-bold hover:bg-secondary transition-colors shadow-xs cursor-pointer">
-                            <Upload className="size-3 text-primary" /> {logo ? "Change Logo" : "Upload Logo"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={isCompressingLogo}
+                            onChange={onLogo}
+                          />
+                          <span className="inline-flex h-9 items-center gap-1.5 rounded-none border border-border bg-card px-3.5 text-xs font-bold hover:bg-secondary transition-colors shadow-xs cursor-pointer">
+                            {isCompressingLogo ? (
+                              <RefreshCw className="size-3.5 animate-spin text-primary" />
+                            ) : (
+                              <Upload className="size-3.5 text-primary" />
+                            )}
+                            {isCompressingLogo
+                              ? "Optimizing..."
+                              : logo
+                              ? "Change Restaurant Image / Logo"
+                              : "Add Restaurant Image / Logo"}
                           </span>
                         </label>
                         {logo && (
@@ -915,7 +989,7 @@ function ProfilePage() {
                         )}
                       </div>
                       {logoSummary && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                        <span className="inline-flex items-center gap-1 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
                           {logoSummary}
                         </span>
                       )}
@@ -940,7 +1014,7 @@ function ProfilePage() {
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
 
                       <div className="absolute bottom-2 left-2.5 right-2.5 flex items-end gap-2.5">
-                        <div className="size-9 rounded-lg border-2 border-background bg-card overflow-hidden shadow-xs flex items-center justify-center shrink-0">
+                        <div className="size-9 rounded-none border-2 border-background bg-card overflow-hidden shadow-xs flex items-center justify-center shrink-0">
                           {logo ? (
                             <img src={logo} alt="Logo" className="size-full object-cover" />
                           ) : (
@@ -1068,6 +1142,75 @@ function ProfilePage() {
                   </div>
                 </div>
 
+                {/* Ambience & Gallery Photos Uploader (Displayed cleanly in Storefront Gallery) */}
+                <div className="space-y-2.5 pt-2 border-t border-border/60">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                        <ImageIcon className="size-3.5 text-primary" /> Restaurant Ambience &amp; Gallery Photos
+                      </Label>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        Upload cafe/dining interior photos (max 8) shown in your Community Storefront gallery.
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-semibold text-muted-foreground shrink-0">
+                      {galleryPhotos.length}/8
+                    </span>
+                  </div>
+
+                  <div className="border border-border/80 bg-muted/20 p-3 sm:p-4 space-y-3 rounded-none">
+                    {galleryPhotos.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        {galleryPhotos.map((photo, idx) => (
+                          <div
+                            key={`${photo.slice(0, 24)}-${idx}`}
+                            className="group relative aspect-[4/3] border border-border bg-background overflow-hidden rounded-none"
+                          >
+                            <img
+                              src={photo}
+                              alt={`Gallery ${idx + 1}`}
+                              className="size-full object-cover"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setGalleryPhotos((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label={`Remove gallery photo ${idx + 1}`}
+                              className="absolute top-1 right-1 size-6 bg-black/70 hover:bg-destructive text-white flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <X className="size-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <label className="inline-flex cursor-pointer">
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        className="hidden"
+                        disabled={isCompressingGallery || galleryPhotos.length >= 8}
+                        onChange={onAddGalleryPhoto}
+                      />
+                      <span className="inline-flex h-9 items-center gap-1.5 rounded-none border border-border bg-card px-3 text-xs font-bold hover:bg-secondary transition-colors shadow-xs">
+                        {isCompressingGallery ? (
+                          <RefreshCw className="size-3.5 animate-spin text-primary" />
+                        ) : (
+                          <Plus className="size-3.5 text-primary" />
+                        )}
+                        {isCompressingGallery
+                          ? "Adding Photos..."
+                          : galleryPhotos.length >= 8
+                          ? "Gallery Full (8/8)"
+                          : "Add Gallery Photos"}
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
                 {/* Bottom Save Action Bar */}
                 <div className="pt-2 border-t border-border/60 flex justify-end">
                   <Button
@@ -1118,7 +1261,7 @@ function ProfilePage() {
                       placeholder="Enter current password"
                       value={currentPassword}
                       onChange={(e) => setCurrentPassword(e.target.value)}
-                      className="pl-10 pr-10 h-10 rounded-xl text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
+                      className="pl-10 pr-10 h-10 rounded-none text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
                     />
                     <Lock className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
                     <button
@@ -1145,7 +1288,7 @@ function ProfilePage() {
                       placeholder="New password (min 6 characters)"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
-                      className="pl-10 pr-10 h-10 rounded-xl text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
+                      className="pl-10 pr-10 h-10 rounded-none text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
                     />
                     <KeyRound className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
                     <button
@@ -1172,7 +1315,7 @@ function ProfilePage() {
                       placeholder="Confirm new password"
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      className="pl-10 h-10 rounded-xl text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
+                      className="pl-10 h-10 rounded-none text-base sm:text-sm bg-background border-border/80 focus:border-primary/50"
                     />
                     <Lock className="absolute left-3.5 top-3 size-4 text-muted-foreground" />
                   </div>
@@ -1266,12 +1409,12 @@ function ProfilePage() {
               <div className="flex justify-center py-1">
                 <InputOTP maxLength={6} value={phoneOtp} onChange={(v) => setPhoneOtp(v)}>
                   <InputOTPGroup className="gap-1.5 sm:gap-2.5">
-                    <InputOTPSlot index={0} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
-                    <InputOTPSlot index={1} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
-                    <InputOTPSlot index={2} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
-                    <InputOTPSlot index={3} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
-                    <InputOTPSlot index={4} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
-                    <InputOTPSlot index={5} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-xl focus:border-emerald-500" />
+                    <InputOTPSlot index={0} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
+                    <InputOTPSlot index={1} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
+                    <InputOTPSlot index={2} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
+                    <InputOTPSlot index={3} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
+                    <InputOTPSlot index={4} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
+                    <InputOTPSlot index={5} className="size-10 sm:size-12 text-base sm:text-lg font-bold border-2 rounded-none focus:border-emerald-500" />
                   </InputOTPGroup>
                 </InputOTP>
               </div>
