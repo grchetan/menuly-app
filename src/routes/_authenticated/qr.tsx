@@ -3652,8 +3652,8 @@ function QrPage() {
       {/* Test Camera Scan Simulator Dialog */}
       <Dialog open={showCameraPreview} onOpenChange={setShowCameraPreview}>
         <DialogContent className="max-w-md p-0 overflow-hidden bg-card border-border shadow-lift sm:rounded-3xl">
-          {/* Header with safe pr-12 for Radix DialogClose */}
-          <div className="flex items-center justify-between border-b border-border/80 bg-muted/40 px-4 py-3.5 sm:px-5 pr-12">
+          {/* Header with safe pr-14 for Radix DialogClose */}
+          <div className="flex items-center justify-between border-b border-border/80 bg-muted/40 px-4 py-3.5 sm:px-5 pr-14">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-400">
                 <Camera className="size-4" />

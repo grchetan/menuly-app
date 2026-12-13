@@ -6978,13 +6978,13 @@ function AdminPage() {
             {inspectingRestaurant && (
               <>
                 <DialogHeader>
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-border/60 pb-3 pr-9">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-border/60 pb-3">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="size-11 rounded-2xl bg-primary/10 flex items-center justify-center text-primary font-black text-lg shrink-0">
                         {inspectingRestaurant.name.charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0">
-                        <DialogTitle className="font-serif font-black text-lg sm:text-xl text-foreground truncate">
+                        <DialogTitle className="font-sans font-bold text-lg sm:text-xl text-foreground truncate">
                           {inspectingRestaurant.name}
                         </DialogTitle>
                         <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5 mt-0.5">

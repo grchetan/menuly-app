@@ -359,32 +359,24 @@ export function AiMenuScannerModal({
         )}
       >
         {/* Modal Header */}
-        <DialogHeader className="p-4 sm:p-5 border-b border-border/60 pb-3 shrink-0 bg-card pr-12">
-          <DialogTitle className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="size-9 rounded-xl border border-border/80 bg-primary/10 text-primary shadow-2xs flex items-center justify-center shrink-0">
-                <GeminiIcon size={18} />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="font-serif font-black text-base sm:text-lg text-foreground tracking-tight truncate">
-                    Smart Menu Digitizer
-                  </h3>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-secondary/80 px-2 py-0.5 text-[10px] font-semibold text-foreground/80">
-                    <GeminiIcon size={10} /> AI Scan
-                  </span>
-                </div>
-                <p className="text-[11px] text-muted-foreground font-normal line-clamp-1">
-                  Photo scan your paper menu to auto-import dishes &amp; prices
-                </p>
-              </div>
+        <DialogHeader className="p-4 sm:p-5 border-b border-border/60 pb-3 shrink-0 bg-card pr-14">
+          <DialogTitle className="flex items-center gap-2.5 min-w-0">
+            <div className="size-9 rounded-xl border border-border/80 bg-primary/10 text-primary shadow-2xs flex items-center justify-center shrink-0">
+              <GeminiIcon size={18} />
             </div>
-
-            {step === "review" && (
-              <span className="self-start sm:self-auto rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2.5 py-0.5 text-xs font-bold shrink-0">
-                {totalSelectedDishes} Dishes Ready
-              </span>
-            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-sans font-bold text-base sm:text-lg text-foreground tracking-tight truncate">
+                  Smart Menu Digitizer
+                </h3>
+                <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-secondary/80 px-2 py-0.5 text-[10px] font-semibold font-sans text-foreground/80">
+                  <GeminiIcon size={10} /> AI Scan
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground font-normal font-sans line-clamp-1 mt-0.5">
+                Photo scan your paper menu to auto-import dishes &amp; prices
+              </p>
+            </div>
           </DialogTitle>
         </DialogHeader>
 

@@ -572,7 +572,7 @@ function Dashboard() {
             <div className="rounded-3xl border border-border/80 bg-card p-5 sm:p-6 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-border/60">
                 <div>
-                  <h2 className="font-serif font-bold text-base sm:text-lg text-foreground flex items-center gap-2">
+                  <h2 className="font-sans font-bold text-base sm:text-lg text-foreground flex items-center gap-2">
                     <Sparkles className="size-4 text-primary" /> Restaurant Go-Live Checklist
                   </h2>
                   <p className="text-xs text-muted-foreground mt-0.5">
@@ -634,7 +634,7 @@ function Dashboard() {
                   <CookingPot className="size-5" />
                 </div>
                 <div>
-                  <h2 className="font-serif font-black text-lg sm:text-xl text-foreground">
+                  <h2 className="font-sans font-bold text-lg sm:text-xl text-foreground">
                     Order Performance &amp; Cancellation Audit
                   </h2>
                   <p className="text-xs text-muted-foreground mt-0.5">

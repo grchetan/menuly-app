@@ -954,7 +954,7 @@ export function LiveOrdersManager({
                 <span className="text-xs font-bold uppercase tracking-wider text-primary">
                   Official Order Receipt
                 </span>
-                <h3 className="font-serif font-black text-xl text-foreground">
+                <h3 className="font-sans font-bold text-xl text-foreground">
                   {restaurantName}
                 </h3>
                 <p className="text-xs font-bold text-foreground">
@@ -1133,7 +1133,7 @@ export function LiveOrdersManager({
       <Dialog open={Boolean(viewingTableQr)} onOpenChange={(open) => !open && setViewingTableQr(null)}>
         <DialogContent className="sm:max-w-md p-6 rounded-3xl border-border bg-card space-y-4">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-foreground font-serif text-lg">
+            <DialogTitle className="flex items-center gap-2 text-foreground font-sans font-bold text-lg">
               <QrCode className="size-5 text-primary" />
               <span>Table #{cleanTableNumber} Digital Menu &amp; QR</span>
             </DialogTitle>

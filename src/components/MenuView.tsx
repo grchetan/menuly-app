@@ -1364,6 +1364,7 @@ export function MenuView({
       {/* DISH DETAIL BOTTOM SHEET MODAL (AS IN USER SCREENSHOT 2) */}
       <Dialog open={Boolean(selectedDish)} onOpenChange={(open) => !open && setSelectedDish(null)}>
         <DialogContent
+          hideCloseButton
           className={cn(
             "sm:max-w-md p-0 overflow-hidden rounded-t-3xl sm:rounded-3xl border-border/80 bg-card max-h-[92vh] flex flex-col",
             isDark && "dark menuly-menu-dark bg-[#15181e] text-[#f3f4f6]"
@@ -1571,7 +1572,7 @@ export function MenuView({
             <DialogTitle className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <ShoppingBag className="size-5 text-orange-500 shrink-0" />
-                <span className="font-serif font-bold text-base sm:text-lg text-foreground truncate">Your Order Summary</span>
+                <span className="font-sans font-bold text-base sm:text-lg text-foreground truncate">Your Order Summary</span>
               </div>
               {table && (
                 <span className="shrink-0 rounded-full bg-orange-500/10 border border-orange-500/30 text-orange-600 dark:text-orange-400 px-2.5 py-0.5 text-xs font-bold">
@@ -1815,7 +1816,7 @@ export function MenuView({
                   <span className="text-[11px] font-bold uppercase tracking-wider text-primary">
                     Order Placed Successfully
                   </span>
-                  <h3 className="font-serif font-black text-xl text-foreground">
+                  <h3 className="font-sans font-bold text-xl text-foreground">
                     {r.name}
                   </h3>
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/30 px-3 py-0.5 text-xs font-bold mt-1">
@@ -2054,7 +2055,7 @@ export function MenuView({
                 <span className="flex size-8 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
                   <ReceiptText className="size-4" />
                 </span>
-                <DialogTitle className="font-serif font-black text-base sm:text-lg text-foreground truncate">
+                <DialogTitle className="font-sans font-bold text-base sm:text-lg text-foreground truncate">
                   My Table Orders
                 </DialogTitle>
               </div>
@@ -2187,7 +2188,7 @@ export function MenuView({
                 <span className="flex size-8 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 items-center justify-center font-bold shrink-0">
                   <BellRing className="size-4 animate-bounce" />
                 </span>
-                <DialogTitle className="font-serif font-black text-base sm:text-lg text-foreground truncate">
+                <DialogTitle className="font-sans font-bold text-base sm:text-lg text-foreground truncate">
                   Call Waiter & Service Bell
                 </DialogTitle>
               </div>
@@ -2340,7 +2341,7 @@ export function MenuView({
             <UtensilsCrossed className="size-6 text-orange-600" />
           </div>
           <div>
-            <h3 className="font-serif font-bold text-xl text-foreground">Table Order Slip</h3>
+            <h3 className="font-sans font-bold text-xl text-foreground">Table Order Slip</h3>
             <p className="text-xs text-muted-foreground mt-0.5">Show this to your server or at the billing counter</p>
           </div>
 

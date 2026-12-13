@@ -980,7 +980,7 @@ function MyMenu() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-serif font-bold text-sm sm:text-base text-foreground tracking-tight">
+                <h3 className="font-sans font-bold text-sm sm:text-base text-foreground tracking-tight">
                   Smart Menu Digitizer
                 </h3>
                 <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-secondary/80 px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
@@ -1011,7 +1011,7 @@ function MyMenu() {
                   <ChefHat className="size-5" />
                 </div>
                 <div>
-                  <h3 className="font-serif font-bold text-sm sm:text-base text-foreground">
+                  <h3 className="font-sans font-bold text-sm sm:text-base text-foreground">
                     Add Your Real Dishes &amp; Photos to Go Live
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed max-w-2xl">
@@ -1844,7 +1844,7 @@ function MyMenu() {
         >
           <div
             className={cn(
-              "p-3.5 border-b flex items-center justify-between pr-12 transition-colors",
+              "p-3.5 border-b flex items-center justify-between pr-14 transition-colors",
               previewDark ? "bg-[#15181e] border-[#232834]" : "bg-card"
             )}
           >
