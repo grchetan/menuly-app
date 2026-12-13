@@ -1,6 +1,6 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   Utensils,
   Search,
@@ -12,7 +12,7 @@ import {
   ArrowRight,
   ExternalLink,
   Sparkles,
-  CheckCircle2,
+  BadgeCheck,
   Store,
   Compass,
   SlidersHorizontal,
@@ -106,6 +106,8 @@ function isOpenNow(hoursString?: string | null): boolean {
 
 function RestaurantCommunityPage() {
   const navigate = useNavigate();
+  const router = useRouter();
+  const isRoutePending = useRouterState({ select: (s) => s.status === "pending" });
   const { data: platformSettingsRes } = usePlatformSettings();
   const hasAnnouncementTicker = Boolean(
     (platformSettingsRes?.settings?.announcementTickerEnabled ?? true) &&
@@ -115,6 +117,12 @@ function RestaurantCommunityPage() {
   const [selectedCity, setSelectedCity] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"popular" | "views" | "visits" | "newest" | "name">("popular");
   const [openingSlug, setOpeningSlug] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isRoutePending) {
+      setOpeningSlug(null);
+    }
+  }, [isRoutePending]);
 
   // Fetch community restaurants from backend
   const { data, isLoading, isError, refetch } = useQuery<CommunityResponse>({
@@ -386,6 +394,9 @@ function RestaurantCommunityPage() {
                 return (
                   <article
                     key={restaurant.id}
+                    onMouseEnter={() => {
+                      router.preloadRoute({ to: `/restaurants/${restaurant.slug}` as any }).catch(() => {});
+                    }}
                     onClick={() => {
                       setOpeningSlug(restaurant.slug);
                       navigate({ to: `/restaurants/${restaurant.slug}` as any });
@@ -393,7 +404,7 @@ function RestaurantCommunityPage() {
                     className="group relative flex flex-col justify-between rounded-3xl border border-border/70 bg-card overflow-hidden shadow-xs hover:shadow-soft hover:border-primary/40 hover:-translate-y-1 transition-all duration-300 cursor-pointer"
                   >
                     {/* Top Media Banner (High-Res Dynamic & Curated Fallback Banner) */}
-                    <div className="relative h-44 w-full bg-muted overflow-hidden select-none">
+                    <div className="relative h-44 w-full bg-gradient-to-br from-stone-900 via-neutral-800 to-stone-900 overflow-hidden select-none">
                       <img
                         src={getOptimizedBannerUrl(restaurant.coverUrl, restaurant.id || restaurant.slug, 800)}
                         alt={`${restaurant.name} dining banner`}
@@ -414,25 +425,16 @@ function RestaurantCommunityPage() {
 
                       {/* Floating Badges */}
                       <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
-                        {/* Open / Live Status (Creative Solar Amber Pulse Beacon) */}
-                        {openStatus ? (
-                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] sm:text-[11px] font-bold bg-black/75 backdrop-blur-xl border border-amber-400/40 shadow-[0_0_14px_rgba(245,158,11,0.35)] text-white select-none">
-                            <span className="relative flex size-2 items-center justify-center">
-                              <span className="absolute inline-flex size-full animate-ping rounded-full bg-amber-400 opacity-75 duration-1000" />
-                              <span className="relative inline-flex size-1.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500" />
-                            </span>
-                            <span className="text-[10px] font-black uppercase tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-300 to-orange-400">
-                              Live
-                            </span>
-                            <span className="text-white/30 text-xs">·</span>
-                            <span className="font-semibold text-white/95">Open Now</span>
-                          </div>
-                        ) : (
-                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] sm:text-[11px] font-medium bg-black/60 backdrop-blur-md border border-white/10 text-white/70 select-none">
-                            <Clock className="size-3 text-white/50" />
-                            <span>Closed</span>
-                          </div>
-                        )}
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-black/55 backdrop-blur-md border border-white/15 text-white/95 select-none">
+                          <Clock className="size-3 text-amber-300 shrink-0" />
+                          <span>
+                            {openStatus
+                              ? restaurant.isPureVeg
+                                ? "Open · Pure Veg"
+                                : "Open Now"
+                              : "Closed"}
+                          </span>
+                        </div>
 
                         {/* Quick Share Button */}
                         <button
@@ -465,7 +467,7 @@ function RestaurantCommunityPage() {
                           <h2 className="font-display text-base sm:text-lg font-black text-white truncate drop-shadow-md flex items-center gap-1.5">
                             {restaurant.name}
                             <span title="Verified Digital Menu">
-                              <CheckCircle2 className="size-4 text-emerald-400 shrink-0 inline" />
+                              <BadgeCheck className="size-4 text-amber-300 shrink-0 inline" />
                             </span>
                           </h2>
                           <p className="text-[11px] text-white/80 flex items-center gap-1 truncate drop-shadow-xs">
@@ -522,7 +524,7 @@ function RestaurantCommunityPage() {
 
                       {/* Action Buttons */}
                       <div className="pt-2 flex items-center gap-2">
-                        {/* Live Digital Menu Link (Creative Vibrant Flame Glow) */}
+                        {/* Digital Menu Link */}
                         <a
                           href={`/menu/${restaurant.slug}`}
                           target="_blank"
@@ -530,12 +532,8 @@ function RestaurantCommunityPage() {
                           onClick={(e) => e.stopPropagation()}
                           className="flex-1 inline-flex items-center justify-center gap-1.5 h-10 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:from-amber-600 hover:via-orange-600 hover:to-rose-700 text-white text-xs font-bold shadow-[0_4px_16px_rgba(245,158,11,0.3)] hover:shadow-[0_6px_22px_rgba(245,158,11,0.45)] border border-amber-300/30 transition-all duration-200 cursor-pointer"
                         >
-                          <span className="relative flex size-1.5 items-center justify-center">
-                            <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-80" />
-                            <span className="relative inline-flex size-1.5 rounded-full bg-white" />
-                          </span>
                           <QrCode className="size-3.5" />
-                          <span>Live Menu</span>
+                          <span>View Menu</span>
                           <ExternalLink className="size-3 opacity-80" />
                         </a>
 
@@ -550,7 +548,7 @@ function RestaurantCommunityPage() {
                         >
                           {openingSlug === restaurant.slug ? (
                             <>
-                              <Loader2 className="size-3.5 animate-spin text-primary" />
+                              <Loader2 className="size-3.5 animate-spin text-foreground/75" />
                               <span>Opening...</span>
                             </>
                           ) : (

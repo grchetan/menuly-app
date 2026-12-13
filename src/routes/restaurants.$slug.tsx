@@ -9,7 +9,7 @@ import {
   ExternalLink,
   QrCode,
   Download,
-  CheckCircle2,
+  BadgeCheck,
   Users,
   Eye,
   Store,
@@ -36,34 +36,22 @@ import { getPublicStorefront } from "@/lib/menu.functions";
 function RestaurantStorefrontPending() {
   return (
     <SitePage>
-      <div className="min-h-screen bg-background pb-20">
-        <div className="h-64 sm:h-80 w-full bg-muted/60 animate-pulse border-b border-border/60" />
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 -mt-10 space-y-6">
-          <div className="h-28 rounded-3xl border border-border/80 bg-card p-6 shadow-soft flex items-center justify-between gap-4">
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="size-16 rounded-2xl bg-muted animate-pulse shrink-0" />
-              <div className="space-y-2">
-                <div className="h-5 w-48 sm:w-64 rounded-full bg-muted animate-pulse" />
-                <div className="h-3.5 w-36 rounded-full bg-muted/70 animate-pulse" />
-              </div>
-            </div>
-            <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-primary">
-              <div className="size-4 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-              <span>Loading Storefront...</span>
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-20 space-y-6">
+        <div className="h-4 w-44 rounded-full bg-muted/60 animate-pulse" />
+        <div className="rounded-3xl overflow-hidden border border-border/80 bg-card shadow-soft">
+          <div className="h-56 sm:h-80 md:h-96 w-full bg-gradient-to-br from-stone-900/90 via-neutral-800/80 to-stone-900/90 animate-pulse" />
+          <div className="p-4 sm:p-6 space-y-3">
+            <div className="h-4 w-2/3 rounded-full bg-muted/60 animate-pulse" />
+            <div className="flex flex-wrap gap-2">
+              <div className="h-9 w-28 rounded-xl bg-muted/60 animate-pulse" />
+              <div className="h-9 w-40 rounded-xl bg-muted/60 animate-pulse" />
             </div>
           </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-2">
-            <div className="lg:col-span-8 space-y-4">
-              <div className="h-10 w-64 rounded-xl bg-muted/60 animate-pulse" />
-              {[1, 2, 3].map((idx) => (
-                <div key={idx} className="h-28 rounded-2xl border border-border/60 bg-card p-4 animate-pulse" />
-              ))}
-            </div>
-            <div className="lg:col-span-4">
-              <div className="h-72 rounded-3xl border border-border/60 bg-card p-6 animate-pulse" />
-            </div>
-          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+          {[1, 2, 3, 4].map((idx) => (
+            <div key={idx} className="h-20 rounded-2xl border border-border/60 bg-card animate-pulse" />
+          ))}
         </div>
       </div>
     </SitePage>
@@ -71,7 +59,8 @@ function RestaurantStorefrontPending() {
 }
 
 export const Route = createFileRoute("/restaurants/$slug")({
-  pendingMs: 0,
+  pendingMs: 800,
+  pendingMinMs: 250,
   pendingComponent: RestaurantStorefrontPending,
   loader: ({ params }) => getPublicStorefront({ data: params.slug }),
   head: ({ loaderData, params }) => {
@@ -186,6 +175,12 @@ function RestaurantStorefrontPage() {
 
   // Lightbox modal for gallery & dish photos
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string } | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }
+  }, [slug]);
 
   // Fetch full restaurant storefront profile from backend (seeded by SSR loaderData for instant SEO HTML)
   const { data, isLoading, isError, refetch } = useQuery<{ success: boolean; restaurant: StorefrontDetail }>({
@@ -427,7 +422,7 @@ function RestaurantStorefrontPage() {
           {/* ------------------------------------------------------------- */}
           <div className="relative rounded-3xl overflow-hidden border border-border/80 bg-card shadow-soft">
             {/* Cover Banner (Aesthetic Curated Ambience Banner with Fallback) */}
-            <div className="relative h-56 sm:h-80 md:h-96 w-full bg-muted overflow-hidden select-none">
+            <div className="relative h-56 sm:h-80 md:h-96 w-full bg-gradient-to-br from-stone-900 via-neutral-800 to-stone-900 overflow-hidden select-none">
               <img
                 src={getOptimizedBannerUrl(restaurant.coverUrl, restaurant.slug, 1400)}
                 alt={`${restaurant.name} dining banner`}
@@ -448,25 +443,16 @@ function RestaurantStorefrontPage() {
 
               {/* Top Bar Floating Badges */}
               <div className="absolute top-3 left-3 right-3 sm:top-4 sm:left-4 sm:right-4 flex items-center justify-between gap-2 z-10">
-                {/* Real-time Open/Closed Status (Creative Solar Amber Pulse Beacon) */}
-                {openStatus ? (
-                  <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold bg-black/75 backdrop-blur-xl border border-amber-400/50 shadow-[0_0_18px_rgba(245,158,11,0.4)] text-white select-none">
-                    <span className="relative flex size-2.5 items-center justify-center">
-                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-amber-400 opacity-75 duration-1000" />
-                      <span className="relative inline-flex size-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 shadow-sm" />
-                    </span>
-                    <span className="text-[11px] font-black uppercase tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-amber-300 to-orange-400">
-                      Live Dining
-                    </span>
-                    <span className="text-white/30 text-xs">·</span>
-                    <span className="text-xs font-bold text-white">Open Now</span>
-                  </div>
-                ) : (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-black/65 backdrop-blur-md border border-white/10 text-white/75 select-none">
-                    <Clock className="size-3.5 text-white/50" />
-                    <span>Currently Closed</span>
-                  </div>
-                )}
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-black/55 backdrop-blur-md border border-white/15 text-white/95 select-none">
+                  <Clock className="size-3 text-amber-300 shrink-0" />
+                  <span>
+                    {openStatus
+                      ? restaurant.isPureVeg
+                        ? "Open Now · Pure Veg"
+                        : "Open Now"
+                      : "Currently Closed"}
+                  </span>
+                </div>
 
                 {/* Quick Share Button (Clean Vector Icon, No Emojis) */}
                 <button
@@ -502,7 +488,7 @@ function RestaurantStorefrontPage() {
                     <h1 className="font-display text-lg sm:text-2xl md:text-3xl font-black drop-shadow-md flex items-center gap-1.5 sm:gap-2 truncate">
                       <span className="truncate">{restaurant.name}</span>
                       <span title="Menuly Verified Partner">
-                        <CheckCircle2 className="size-4 sm:size-5 text-emerald-400 shrink-0 inline" />
+                        <BadgeCheck className="size-4 sm:size-5 text-amber-300 shrink-0 inline" />
                       </span>
                     </h1>
                     <p className="text-xs sm:text-sm text-white/90 drop-shadow-xs flex items-center gap-1.5 mt-0.5 sm:mt-1 truncate">
@@ -512,19 +498,15 @@ function RestaurantStorefrontPage() {
                   </div>
                 </div>
 
-                {/* Direct CTA on Banner (Creative Vibrant Flame Glow) */}
+                {/* Direct CTA on Banner */}
                 <a
                   href={`/menu/${restaurant.slug}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-11 sm:h-12 px-6 rounded-2xl font-bold bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:from-amber-600 hover:via-orange-600 hover:to-rose-700 text-white text-xs sm:text-sm shadow-[0_4px_20px_rgba(245,158,11,0.4)] hover:shadow-[0_6px_28px_rgba(245,158,11,0.55)] border border-amber-300/30 transition-all duration-200 cursor-pointer shrink-0"
                 >
-                  <span className="relative flex size-2 items-center justify-center">
-                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-80" />
-                    <span className="relative inline-flex size-1.5 rounded-full bg-white" />
-                  </span>
                   <QrCode className="size-4" />
-                  <span>Open Live Menu</span>
+                  <span>Open Digital Menu</span>
                   <ExternalLink className="size-3.5 opacity-80" />
                 </a>
               </div>
@@ -787,10 +769,6 @@ function RestaurantStorefrontPage() {
                 <div>
                   <h4 className="font-display text-base font-bold text-foreground flex items-center gap-2">
                     <span>Hungry? Browse the complete interactive menu</span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25">
-                      <span className="size-1.5 rounded-full bg-amber-500 animate-ping" />
-                      Live
-                    </span>
                   </h4>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     View high-resolution food images, customize orders, and explore full chef specials.
@@ -803,10 +781,6 @@ function RestaurantStorefrontPage() {
                   rel="noopener noreferrer"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-11 px-6 rounded-xl font-bold bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 hover:from-amber-600 hover:via-orange-600 hover:to-rose-700 text-white text-xs shadow-[0_4px_16px_rgba(245,158,11,0.35)] transition-all shrink-0 cursor-pointer border border-amber-300/30"
                 >
-                  <span className="relative flex size-1.5 items-center justify-center">
-                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-80" />
-                    <span className="relative inline-flex size-1.5 rounded-full bg-white" />
-                  </span>
                   <QrCode className="size-4" />
                   <span>View Full Menu</span>
                   <ExternalLink className="size-3 opacity-80" />
@@ -814,17 +788,13 @@ function RestaurantStorefrontPage() {
               </div>
             </div>
 
-            {/* Right 4 Columns: Interactive Live QR Stand Card Only (Never overlapped by sibling cards) */}
+            {/* Right 4 Columns: Interactive Table QR Stand Card */}
             <div className="lg:col-span-4">
-              {/* 1. Live Interactive QR Stand */}
               <div className="lg:sticky lg:top-24 rounded-3xl border border-border/80 bg-card p-6 shadow-soft space-y-5">
                 <div className="text-center space-y-1">
                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-rose-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30 shadow-xs">
-                    <span className="relative flex size-2 items-center justify-center">
-                      <span className="absolute inline-flex size-full animate-ping rounded-full bg-amber-400 opacity-80" />
-                      <span className="relative inline-flex size-1.5 rounded-full bg-amber-500" />
-                    </span>
-                    <span>Live Table QR</span>
+                    <QrCode className="size-3.5" />
+                    <span>Table QR Stand</span>
                   </div>
                   <h3 className="font-display text-lg font-black text-foreground pt-1">
                     Scan to Open on Mobile
@@ -862,7 +832,7 @@ function RestaurantStorefrontPage() {
                 {/* Verified guarantee info pill */}
                 <div className="rounded-xl bg-muted/50 p-3 text-center border border-border/60">
                   <p className="text-[11px] text-muted-foreground leading-relaxed flex items-center justify-center gap-1.5">
-                    <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0" />
+                    <BadgeCheck className="size-3.5 text-primary shrink-0" />
                     <span>Dynamic Menuly QR — Always updated in real-time</span>
                   </p>
                 </div>

@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Mail, MessageCircle, Menu as MenuIcon, X, ArrowRight, QrCode, LayoutDashboard, User, LogOut, Shield, Instagram } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -80,6 +80,7 @@ export function SiteHeader() {
   const navRef = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const isRoutePending = useRouterState({ select: (s) => s.status === "pending" });
 
   const { data: platformData } = usePlatformSettings();
 
@@ -173,6 +174,14 @@ export function SiteHeader() {
       className="fixed top-0 left-0 right-0 z-50 w-full border-b border-border/70 bg-background/95 backdrop-blur-md shadow-xs"
       style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 50 }}
     >
+      {isRoutePending && (
+        <div
+          aria-hidden
+          className="fixed top-0 left-0 right-0 z-[70] h-[3px] overflow-hidden bg-primary/10 pointer-events-none"
+        >
+          <div className="h-full w-2/5 rounded-r-full bg-gradient-to-r from-amber-500 via-primary to-amber-400 animate-auth-progress" />
+        </div>
+      )}
       {showTicker && <AnnouncementMarquee text={ticker} enabled={tickerEnabled} />}
       <div className="px-3 sm:px-6 py-3">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
