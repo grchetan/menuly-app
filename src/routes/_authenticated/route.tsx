@@ -123,6 +123,15 @@ function AuthenticatedLayout() {
         .then(async (res) => {
           if (res.status === 403) {
             const data = await res.json().catch(() => ({}));
+            if (data.code === "PHONE_VERIFICATION_REQUIRED" || data.requiresPhoneVerification) {
+              localStorage.removeItem("menuly_token");
+              localStorage.removeItem("menuly_user");
+              document.cookie = "menuly_token=; path=/; max-age=0; SameSite=Lax";
+              sessionStorage.setItem("menuly_onboarding_token", tok);
+              setAccountStatus("UNAUTHENTICATED");
+              window.location.href = "/auth";
+              return;
+            }
             if (data.code === "ACCOUNT_DELETED" || data.isDeleted) {
               localStorage.removeItem("menuly_token");
               localStorage.removeItem("menuly_user");
@@ -144,8 +153,20 @@ function AuthenticatedLayout() {
           }
           if (res.ok) {
             const data = await res.json().catch(() => ({}));
-            if (data.user) {
-              localStorage.setItem("menuly_user", JSON.stringify(data.user));
+            const resolvedUser = data?.data?.user || data?.user;
+            if (resolvedUser) {
+              const emailVerified = Boolean(resolvedUser.emailVerified ?? resolvedUser.isVerified);
+              const phoneVerified = Boolean(resolvedUser.phoneVerified && resolvedUser.phone);
+              if (data.requiresPhoneVerification || (emailVerified && !phoneVerified) || !emailVerified) {
+                localStorage.removeItem("menuly_token");
+                localStorage.removeItem("menuly_user");
+                document.cookie = "menuly_token=; path=/; max-age=0; SameSite=Lax";
+                sessionStorage.setItem("menuly_onboarding_token", tok);
+                setAccountStatus("UNAUTHENTICATED");
+                window.location.href = "/auth";
+                return;
+              }
+              localStorage.setItem("menuly_user", JSON.stringify(resolvedUser));
             }
             setAccountStatus("ACTIVE");
             return;

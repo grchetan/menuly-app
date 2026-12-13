@@ -128,6 +128,7 @@ function AuthPage() {
 
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   // Real-time Email Availability Check States for Signup
   const [emailCheckStatus, setEmailCheckStatus] = useState<"idle" | "checking" | "exists" | "available">("idle");
@@ -138,12 +139,20 @@ function AuthPage() {
   const [googleRedirectReady, setGoogleRedirectReady] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
-  // 1. Session & Google Callback Auto-Detection on Mount (With Smooth Skeleton Loading)
+  // 1. Session & Google Callback Auto-Detection on Mount (Always verifies fresh backend status)
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    const clearAppTokens = () => {
+      localStorage.removeItem("menuly_token");
+      localStorage.removeItem("menuly_user");
+      document.cookie = "menuly_token=; path=/; max-age=0; SameSite=Lax";
+    };
+
     if (search.error) {
-      toast.error(decodeURIComponent(search.error));
+      const decodedErr = decodeURIComponent(search.error);
+      setAuthError(decodedErr);
+      toast.error(decodedErr);
     }
 
     if (search.google_token) {
@@ -151,56 +160,136 @@ function AuthPage() {
       fetch("/api/auth/me", {
         headers: { Authorization: `Bearer ${gToken}` },
       })
-        .then((res) => res.json())
-        .then((data) => {
-          if (data?.user) {
-            // New Google user MUST complete mandatory WhatsApp number + Cafe Name onboarding
-            if (search.needs_phone === "1" && !data.user.phone) {
-              setOnboardingToken(gToken);
-              setEmail(data.user.email || "");
-              setFullName(data.user.fullName || "");
-              setRestaurantName(data.user.restaurantName || "");
-              setMode("phone_setup");
-              setCheckingSession(false);
-              window.history.replaceState({}, "", "/auth");
-              toast.info("Almost done! Enter your cafe name and link a WhatsApp mobile number.");
-              return;
-            }
-
-            // Returning / existing user (even if clicked from Create Account): immediate login
-            saveAuthSession(gToken, data.user);
-            toast.success("Welcome! Signed in with Google.");
-            const destination =
-              safeSearchRedirect || (data.user.role === "SUPER_ADMIN" ? "/admin" : "/dashboard");
-            navigateToDestination(destination);
-          } else {
-            setCheckingSession(false);
+        .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          const resolvedUser = data?.data?.user || data?.user;
+          if (!res.ok || !resolvedUser) {
+            throw new Error(data?.error || "Could not verify Google authentication session. Please try again.");
           }
+          const emailVerified = Boolean(resolvedUser.emailVerified ?? resolvedUser.isVerified ?? true);
+          const phoneVerified = Boolean(resolvedUser.phoneVerified && resolvedUser.phone);
+          const requiresPhone = Boolean(
+            data?.requiresPhoneVerification ??
+              data?.data?.requiresPhoneVerification ??
+              (emailVerified && !phoneVerified)
+          );
+
+          if (!emailVerified) {
+            clearAppTokens();
+            setEmail(resolvedUser.email || "");
+            setOtpType("SIGNUP");
+            setMode("otp");
+            setCheckingSession(false);
+            window.history.replaceState({}, "", "/auth");
+            toast.info("Please verify your email address with the OTP sent to your inbox.");
+            return;
+          }
+
+          if (requiresPhone || search.needs_phone === "1" && !phoneVerified) {
+            clearAppTokens();
+            sessionStorage.setItem("menuly_onboarding_token", gToken);
+            setOnboardingToken(gToken);
+            setEmail(resolvedUser.email || "");
+            setFullName(resolvedUser.fullName || "");
+            setRestaurantName(resolvedUser.restaurantName || "");
+            setMode("phone_setup");
+            setCheckingSession(false);
+            window.history.replaceState({}, "", "/auth");
+            toast.info("Email verified! Now enter your cafe name & verify your WhatsApp number.");
+            return;
+          }
+
+          sessionStorage.removeItem("menuly_onboarding_token");
+          const finalToken = data?.token || data?.data?.token || gToken;
+          saveAuthSession(finalToken, resolvedUser);
+          toast.success("Welcome! Signed in with Google.");
+          const destination =
+            safeSearchRedirect || (resolvedUser.role === "SUPER_ADMIN" ? "/admin" : "/dashboard");
+          navigateToDestination(destination);
         })
-        .catch(() => setCheckingSession(false));
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "Google authentication could not be verified. Please try again.";
+          clearAppTokens();
+          setAuthError(msg);
+          toast.error(msg);
+          window.history.replaceState({}, "", "/auth");
+          setCheckingSession(false);
+        });
       return;
     }
 
-    const token = localStorage.getItem("menuly_token");
-    if (token) {
-      const userStr = localStorage.getItem("menuly_user");
-      let destination = safeSearchRedirect || "/dashboard";
-      try {
-        const u = userStr ? JSON.parse(userStr) : null;
-        if (!safeSearchRedirect && (u?.role === "SUPER_ADMIN" || u?.role === "super_admin")) {
-          destination = "/admin";
-        }
-      } catch {
-        // fallback to destination
+    const getCookieToken = () => {
+      const match = document.cookie.match(/(?:^|;\s*)menuly_token=([^;]*)/);
+      if (match && match[1]) {
+        const decoded = decodeURIComponent(match[1]);
+        if (decoded && decoded !== "undefined" && decoded !== "null") return decoded;
       }
+      return null;
+    };
 
-      const timer = setTimeout(() => {
-        navigateToDestination(destination);
-      }, 400);
+    const existingToken =
+      localStorage.getItem("menuly_token") ||
+      getCookieToken() ||
+      sessionStorage.getItem("menuly_onboarding_token");
 
-      return () => {
-        clearTimeout(timer);
-      };
+    if (existingToken) {
+      fetch("/api/user/status", {
+        headers: { Authorization: `Bearer ${existingToken}` },
+      })
+        .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          const resolvedUser = data?.data?.user || data?.user;
+          if (!res.ok || !resolvedUser) {
+            clearAppTokens();
+            sessionStorage.removeItem("menuly_onboarding_token");
+            if (res.status === 403 && data?.error) {
+              setAuthError(data.error);
+              toast.error(data.error);
+            }
+            setCheckingSession(false);
+            return;
+          }
+
+          const emailVerified = Boolean(resolvedUser.emailVerified ?? resolvedUser.isVerified);
+          const phoneVerified = Boolean(resolvedUser.phoneVerified && resolvedUser.phone);
+          const requiresPhone = Boolean(data?.requiresPhoneVerification ?? (emailVerified && !phoneVerified));
+
+          if (!emailVerified) {
+            clearAppTokens();
+            setEmail(resolvedUser.email || "");
+            setOtpType("SIGNUP");
+            setMode("otp");
+            setCheckingSession(false);
+            return;
+          }
+
+          if (requiresPhone) {
+            clearAppTokens();
+            sessionStorage.setItem("menuly_onboarding_token", existingToken);
+            setOnboardingToken(existingToken);
+            setEmail(resolvedUser.email || "");
+            setFullName(resolvedUser.fullName || "");
+            setRestaurantName(resolvedUser.restaurantName || "");
+            setMode("phone_setup");
+            setCheckingSession(false);
+            toast.info("Resume Step 2: Verify your WhatsApp number to launch your dashboard.");
+            return;
+          }
+
+          sessionStorage.removeItem("menuly_onboarding_token");
+          const freshToken = data?.token || existingToken;
+          saveAuthSession(freshToken, resolvedUser);
+          const destination =
+            safeSearchRedirect ||
+            (resolvedUser.role === "SUPER_ADMIN" || resolvedUser.role === "super_admin"
+              ? "/admin"
+              : "/dashboard");
+          navigateToDestination(destination);
+        })
+        .catch(() => {
+          setCheckingSession(false);
+        });
+      return;
     }
 
     setCheckingSession(false);
@@ -222,27 +311,37 @@ function AuthPage() {
           throw new Error(data.error || "Google sign-in failed. Please try again.");
         }
 
-        const needsPhoneOnboarding = Boolean(
-          data.data?.needsPhone || (data.data?.isNewUser && !data.data?.user?.phone)
+        const resolvedUser = data.data?.user;
+        const requiresPhone = Boolean(
+          data.data?.needsPhone ||
+            data.data?.requiresPhoneVerification ||
+            !resolvedUser?.phoneVerified ||
+            !resolvedUser?.phone
         );
-        if (needsPhoneOnboarding) {
+        if (requiresPhone) {
+          localStorage.removeItem("menuly_token");
+          localStorage.removeItem("menuly_user");
+          document.cookie = "menuly_token=; path=/; max-age=0; SameSite=Lax";
+          sessionStorage.setItem("menuly_onboarding_token", data.data.token);
           setOnboardingToken(data.data.token);
-          setEmail(data.data.user.email || "");
-          setFullName(data.data.user.fullName || "");
-          setRestaurantName(data.data.user.restaurantName || "");
+          setEmail(resolvedUser?.email || "");
+          setFullName(resolvedUser?.fullName || "");
+          setRestaurantName(resolvedUser?.restaurantName || "");
           setMode("phone_setup");
-          toast.info("Google account verified! Link your cafe name & WhatsApp number to continue.");
+          toast.info("Email verified! Link your cafe name & WhatsApp number to continue.");
           return;
         }
 
-        saveAuthSession(data.data.token, data.data.user);
+        sessionStorage.removeItem("menuly_onboarding_token");
+        saveAuthSession(data.data.token, resolvedUser);
         toast.success(data.message || "Signed in with Google!");
 
         const destination =
-          safeSearchRedirect || (data.data.user?.role === "SUPER_ADMIN" ? "/admin" : "/dashboard");
+          safeSearchRedirect || (resolvedUser?.role === "SUPER_ADMIN" ? "/admin" : "/dashboard");
         navigateToDestination(destination);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
+        setAuthError(msg);
         toast.error(msg);
       } finally {
         setIsGoogleLoading(false);
@@ -291,19 +390,42 @@ function AuthPage() {
       .catch(() => {});
   }, [handleGoogleCredentialResponse]);
 
-  const handleGoogleClick = () => {
-    const googleRedirectUrl = safeSearchRedirect
-      ? `/api/auth/google/redirect?redirect=${encodeURIComponent(safeSearchRedirect)}`
-      : "/api/auth/google/redirect";
+  const handleGoogleClick = async () => {
+    setAuthError(null);
+    const activeMode = mode === "signup" ? "signup" : "login";
+    const params = new URLSearchParams();
+    params.set("mode", activeMode);
+    if (safeSearchRedirect) params.set("redirect", safeSearchRedirect);
+    const googleRedirectUrl = `/api/auth/google/redirect?${params.toString()}`;
+
+    let redirectReady = googleRedirectReady;
+    let clientId = googleClientId;
+
+    // If user clicked before initial /api/auth/google/config finished, resolve config synchronously now
+    if (!redirectReady && !clientId) {
+      setIsGoogleLoading(true);
+      try {
+        const res = await fetch("/api/auth/google/config");
+        const cfg = await res.json().catch(() => ({}));
+        redirectReady = Boolean(cfg?.data?.redirectReady);
+        clientId = cfg?.data?.clientId || null;
+        setGoogleRedirectReady(redirectReady);
+        if (clientId) setGoogleClientId(clientId);
+      } catch {
+        // handled below
+      } finally {
+        setIsGoogleLoading(false);
+      }
+    }
 
     // Prefer reliable server-side OAuth2 Redirect flow whenever Client Secret is configured (works on all mobile/desktop browsers & incognito)
-    if (googleRedirectReady) {
+    if (redirectReady) {
       setIsGoogleLoading(true);
       window.location.href = googleRedirectUrl;
       return;
     }
 
-    if (googleClientId) {
+    if (clientId) {
       if (typeof window !== "undefined" && (window as any).google?.accounts?.id) {
         setIsGoogleLoading(true);
         try {
@@ -321,10 +443,13 @@ function AuthPage() {
         }
         setTimeout(() => setIsGoogleLoading(false), 3000);
       } else {
+        setIsGoogleLoading(true);
         window.location.href = googleRedirectUrl;
       }
     } else {
-      toast.info("Google Sign-In is being enabled. Please continue with Email & Password or Phone OTP.");
+      const msg = "Google Sign-In is currently unavailable. Please continue with Email & Password.";
+      setAuthError(msg);
+      toast.error(msg);
     }
   };
 
@@ -555,6 +680,23 @@ function AuthPage() {
         throw new Error(data.error || data.message || "Invalid credentials");
       }
 
+      if (data.data?.needsPhone || data.data?.requiresPhoneVerification || !data.data?.user?.phoneVerified) {
+        localStorage.removeItem("menuly_token");
+        localStorage.removeItem("menuly_user");
+        document.cookie = "menuly_token=; path=/; max-age=0; SameSite=Lax";
+        if (data.data?.token) {
+          sessionStorage.setItem("menuly_onboarding_token", data.data.token);
+          setOnboardingToken(data.data.token);
+        }
+        setEmail(data.data?.user?.email || email.trim());
+        setFullName(data.data?.user?.fullName || "");
+        setRestaurantName(data.data?.user?.restaurantName || "");
+        setMode("phone_setup");
+        toast.info("Email verified! Complete Step 2 by verifying your WhatsApp number.");
+        return;
+      }
+
+      sessionStorage.removeItem("menuly_onboarding_token");
       saveAuthSession(data.data.token, data.data.user);
       toast.success("Welcome back! Redirecting...");
 
@@ -562,6 +704,7 @@ function AuthPage() {
       navigateToDestination(targetDestination);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
+      setAuthError(msg);
       toast.error(msg);
     } finally {
       setBusy(false);
@@ -588,8 +731,17 @@ function AuthPage() {
       }
 
       if (otpType === "SIGNUP") {
-        // Hold session token until mandatory WhatsApp linking finishes (cannot bypass Step 2)
-        setOnboardingToken(data.data.token);
+        // Hold onboarding token until mandatory WhatsApp linking finishes (cannot bypass Step 2)
+        if (data.data?.token) {
+          sessionStorage.setItem("menuly_onboarding_token", data.data.token);
+          setOnboardingToken(data.data.token);
+        }
+        if (data.data?.needsPhone === false && data.data?.user?.phoneVerified) {
+          sessionStorage.removeItem("menuly_onboarding_token");
+          saveAuthSession(data.data.token, data.data.user);
+          navigateToDestination(safeSearchRedirect || "/dashboard");
+          return;
+        }
         toast.success("Email verified! Step 2: Verify your WhatsApp mobile number.");
         setOtp("");
         setDevOtp("");
@@ -674,6 +826,7 @@ function AuthPage() {
         throw new Error(data.error || "WhatsApp verification failed");
       }
       if (data.data?.token && data.data?.user) {
+        sessionStorage.removeItem("menuly_onboarding_token");
         saveAuthSession(data.data.token, data.data.user);
       }
       toast.success("WhatsApp linked successfully! Welcome to Menuly.");
@@ -946,6 +1099,7 @@ function AuthPage() {
                     onClick={() => {
                       setMode("login");
                       setEmailCheckStatus("idle");
+                      setAuthError(null);
                     }}
                     className={cn(
                       "relative z-10 flex-1 py-2 text-xs sm:text-sm font-bold rounded-xl transition-colors duration-200 cursor-pointer text-center",
@@ -961,6 +1115,7 @@ function AuthPage() {
                     onClick={() => {
                       setMode("signup");
                       setEmailCheckStatus("idle");
+                      setAuthError(null);
                     }}
                     className={cn(
                       "relative z-10 flex-1 py-2 text-xs sm:text-sm font-bold rounded-xl transition-colors duration-200 cursor-pointer text-center",
@@ -972,6 +1127,16 @@ function AuthPage() {
                     Create Account
                   </button>
                 </div>
+
+                {authError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive"
+                  >
+                    <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                    <span className="leading-snug">{authError}</span>
+                  </div>
+                )}
 
                 {/* Animated Form Body (Transitions smoothly between Login & Signup) */}
                 <div key={mode} className="animate-auth-swap space-y-4 my-auto py-1">

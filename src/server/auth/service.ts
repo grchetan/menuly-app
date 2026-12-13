@@ -197,10 +197,21 @@ export async function verifyUserOtp(params: {
   clientIp?: string;
 }): Promise<
   ServiceResult<{
-    user?: { id: string; email: string; role: UserRole; fullName: string | null };
+    user?: {
+      id: string;
+      email: string;
+      role: UserRole;
+      fullName: string | null;
+      restaurantName?: string | null;
+      phone?: string | null;
+      emailVerified?: boolean;
+      phoneVerified?: boolean;
+    };
     token?: string;
     refreshToken?: string;
     verified?: boolean;
+    needsPhone?: boolean;
+    requiresPhoneVerification?: boolean;
   }>
 > {
   const { email, identifier, otp, type = "SIGNUP", clientIp = "global" } = params;
@@ -288,7 +299,7 @@ export async function verifyUserOtp(params: {
         return { success: false, status: 404, error: "Registration session expired. Please sign up again." };
       }
 
-      // Promote to verified User in the official users table!
+      // Promote to verified email User in the official users table (mobile remains pending until Step 2 OTP!)
       user = await userStore.create({
         email: normalized,
         passwordHash: pending.passwordHash,
@@ -297,6 +308,8 @@ export async function verifyUserOtp(params: {
         ...(pending.phone ? { phone: pending.phone } : {}),
         role: "RESTAURANT_OWNER",
         isVerified: true,
+        emailVerified: true,
+        phoneVerified: false,
       });
 
       // Remove from pending registrations
@@ -310,8 +323,8 @@ export async function verifyUserOtp(params: {
         phone: user.phone,
         signupMethod: "Email & OTP",
       });
-    } else if (!user.isVerified) {
-      user = (await userStore.update(user.id, { isVerified: true })) || user;
+    } else if (!user.isVerified || !user.emailVerified) {
+      user = (await userStore.update(user.id, { isVerified: true, emailVerified: true })) || user;
       await pendingRegistrationStore.delete(normalized);
       await userStore.recordLogin({ userId: user.id, email: user.email, method: "SIGNUP_EMAIL" });
       await notifyAdminNewUserRegistration({
@@ -324,11 +337,18 @@ export async function verifyUserOtp(params: {
       });
     }
 
+    const isPhoneVerified = Boolean(user.phoneVerified && user.phone && user.phone.trim());
+    const needsPhone = !isPhoneVerified;
+
     const payload: TokenPayload = {
       userId: user.id,
       email: user.email,
       role: user.role,
       fullName: user.fullName,
+      phone: user.phone,
+      emailVerified: true,
+      phoneVerified: isPhoneVerified,
+      tokenType: needsPhone ? "onboarding" : "session",
     };
 
     const token = signAccessToken(payload);
@@ -337,16 +357,24 @@ export async function verifyUserOtp(params: {
     return {
       success: true,
       status: 200,
-      message: "Email verified successfully! Welcome to Menuly.",
+      message: needsPhone
+        ? "Email verified! Please verify your WhatsApp mobile number to continue."
+        : "Email verified successfully! Welcome to Menuly.",
       data: {
         user: {
           id: user.id,
           email: user.email,
           role: user.role,
           fullName: user.fullName,
+          restaurantName: user.restaurantName ?? null,
+          phone: user.phone,
+          emailVerified: true,
+          phoneVerified: isPhoneVerified,
         },
         token,
-        refreshToken,
+        ...(needsPhone ? {} : { refreshToken }),
+        needsPhone,
+        requiresPhoneVerification: needsPhone,
       },
     };
   }
@@ -505,7 +533,16 @@ export async function verifyPhoneVerificationOtp(params: {
   restaurantName?: string;
 }): Promise<
   ServiceResult<{
-    user?: { id: string; email: string; role: UserRole; fullName: string | null; phone?: string | null };
+    user?: {
+      id: string;
+      email: string;
+      role: UserRole;
+      fullName: string | null;
+      restaurantName?: string | null;
+      phone?: string | null;
+      emailVerified?: boolean;
+      phoneVerified?: boolean;
+    };
     token?: string | undefined;
     refreshToken?: string | undefined;
     phone?: string;
@@ -549,6 +586,9 @@ export async function verifyPhoneVerificationOtp(params: {
     const updatedUser =
       (await userStore.update(user.id, {
         phone: formattedPhone,
+        phoneVerified: true,
+        emailVerified: true,
+        isVerified: true,
         ...(cleanRestName ? { restaurantName: cleanRestName } : {}),
       })) || user;
 
@@ -597,12 +637,21 @@ export async function verifyPhoneVerificationOtp(params: {
       });
     }
 
+    await userStore.recordLogin({
+      userId: updatedUser.id,
+      email: updatedUser.email,
+      method: "WHATSAPP_LINK",
+    });
+
     const freshPayload: TokenPayload = {
       userId: updatedUser.id,
       email: updatedUser.email,
       role: updatedUser.role,
       fullName: updatedUser.fullName,
       phone: updatedUser.phone,
+      emailVerified: true,
+      phoneVerified: true,
+      tokenType: "session",
     };
     const token = signAccessToken(freshPayload);
 
@@ -617,6 +666,9 @@ export async function verifyPhoneVerificationOtp(params: {
           role: updatedUser.role,
           fullName: updatedUser.fullName,
           phone: updatedUser.phone,
+          restaurantName: updatedUser.restaurantName ?? (cleanRestName || null),
+          emailVerified: true,
+          phoneVerified: true,
         },
         token,
         phone: updatedUser.phone || formattedPhone,
@@ -754,10 +806,22 @@ export async function loginUser(params: {
   userAgent?: string | undefined;
 }): Promise<
   ServiceResult<{
-    user?: { id: string; email: string; role: UserRole; fullName: string | null; phone?: string | null };
+    user?: {
+      id: string;
+      email: string;
+      role: UserRole;
+      fullName: string | null;
+      restaurantName?: string | null;
+      phone?: string | null;
+      emailVerified?: boolean;
+      phoneVerified?: boolean;
+    };
     token?: string;
     refreshToken?: string;
     requiresVerification?: boolean;
+    needsPhone?: boolean;
+    requiresPhoneVerification?: boolean;
+    verificationComplete?: boolean;
     email?: string;
     devOtp?: string;
   }>
@@ -857,7 +921,7 @@ export async function loginUser(params: {
   }
 
   // If email is not yet verified, send fresh OTP and prompt verification
-  if (!user.isVerified) {
+  if (!user.emailVerified && !user.isVerified) {
     const rawOtp = generateNumericOtp();
     const otpHash = await hashOtp(rawOtp);
     const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
@@ -890,39 +954,55 @@ export async function loginUser(params: {
     };
   }
 
+  const isPhoneVerified = Boolean(user.phoneVerified && user.phone && user.phone.trim());
+  const needsPhone = !isPhoneVerified;
+
   const payload: TokenPayload = {
     userId: user.id,
     email: user.email,
     role: user.role,
     fullName: user.fullName,
     phone: user.phone,
+    emailVerified: true,
+    phoneVerified: isPhoneVerified,
+    tokenType: needsPhone ? "onboarding" : "session",
   };
 
   const token = signAccessToken(payload);
   const { token: refreshToken } = generateRefreshToken();
 
-  await userStore.recordLogin({
-    userId: user.id,
-    email: user.email,
-    method: "EMAIL",
-    clientIp,
-    userAgent,
-  });
+  if (!needsPhone) {
+    await userStore.recordLogin({
+      userId: user.id,
+      email: user.email,
+      method: "EMAIL",
+      clientIp,
+      userAgent,
+    });
+  }
 
   return {
     success: true,
     status: 200,
-    message: "Logged in successfully.",
+    message: needsPhone
+      ? "Email verified! Please verify your WhatsApp mobile number to continue."
+      : "Logged in successfully.",
     data: {
       user: {
         id: user.id,
         email: user.email,
         role: user.role,
         fullName: user.fullName,
+        restaurantName: user.restaurantName ?? null,
         phone: user.phone,
+        emailVerified: true,
+        phoneVerified: isPhoneVerified,
       },
       token,
-      refreshToken,
+      ...(needsPhone ? {} : { refreshToken }),
+      needsPhone,
+      requiresPhoneVerification: needsPhone,
+      verificationComplete: !needsPhone,
     },
   };
 }
@@ -1115,7 +1195,15 @@ export async function resetPassword(params: {
  */
 export async function getCurrentUser(
   token?: string | null
-): Promise<ServiceResult<{ user: TokenPayload; token?: string }>> {
+): Promise<
+  ServiceResult<{
+    user: TokenPayload & { id: string; restaurantName?: string | null };
+    token?: string;
+    requiresEmailVerification?: boolean;
+    requiresPhoneVerification?: boolean;
+    verificationComplete?: boolean;
+  }>
+> {
   if (!token) {
     return { success: false, status: 401, error: "Not authenticated. Missing token." };
   }
@@ -1129,6 +1217,26 @@ export async function getCurrentUser(
   if (!user) {
     return { success: false, status: 404, error: "User no longer exists." };
   }
+  if (user.deletedAt) {
+    return {
+      success: false,
+      status: 403,
+      error: "Menuly Official: Your account has been deleted by administration.",
+    };
+  }
+  if (user.isBanned) {
+    return {
+      success: false,
+      status: 403,
+      error: user.banReason || "Your account has been suspended by Menuly Administration.",
+    };
+  }
+
+  const emailVerified = Boolean(user.emailVerified || user.isVerified);
+  const phoneVerified = Boolean(user.phoneVerified && user.phone && user.phone.trim());
+  const requiresEmailVerification = !emailVerified;
+  const requiresPhoneVerification = emailVerified && !phoneVerified;
+  const verificationComplete = emailVerified && phoneVerified;
 
   const freshPayload: TokenPayload = {
     userId: user.id,
@@ -1136,6 +1244,9 @@ export async function getCurrentUser(
     role: user.role,
     fullName: user.fullName,
     phone: user.phone,
+    emailVerified,
+    phoneVerified,
+    tokenType: verificationComplete ? "session" : "onboarding",
   };
   const freshToken = signAccessToken(freshPayload);
 
@@ -1144,13 +1255,21 @@ export async function getCurrentUser(
     status: 200,
     data: {
       user: {
+        id: user.id,
         userId: user.id,
         email: user.email,
         role: user.role,
         fullName: user.fullName,
+        restaurantName: user.restaurantName ?? null,
         phone: user.phone,
+        emailVerified,
+        phoneVerified,
+        tokenType: verificationComplete ? "session" : "onboarding",
       },
       token: freshToken,
+      requiresEmailVerification,
+      requiresPhoneVerification,
+      verificationComplete,
     },
   };
 }
@@ -1268,6 +1387,9 @@ export async function updateUserProfile(params: {
     role: updatedUser?.role || user.role,
     fullName: updatedUser?.fullName || user.fullName,
     phone: updatedUser?.phone || user.phone,
+    emailVerified: Boolean(updatedUser?.emailVerified ?? user.emailVerified ?? user.isVerified),
+    phoneVerified: Boolean(updatedUser?.phoneVerified ?? user.phoneVerified),
+    tokenType: "session",
   };
   const token = signAccessToken(payload);
 
@@ -1342,6 +1464,8 @@ export async function seedSuperAdmin(
       role: "SUPER_ADMIN",
       passwordHash,
       isVerified: true,
+      emailVerified: true,
+      phoneVerified: Boolean(existing.phoneVerified || existing.phone),
       fullName: existing.fullName || "Super Admin",
     });
     console.log(`[Super Admin] Preserved and verified super admin account: ${normalized}`);
@@ -1355,6 +1479,8 @@ export async function seedSuperAdmin(
     fullName: "Super Admin",
     role: "SUPER_ADMIN",
     isVerified: true,
+    emailVerified: true,
+    phoneVerified: true,
   });
   console.log(`[Super Admin] Created new super admin: ${normalized} (Role: SUPER_ADMIN)`);
   return created;

@@ -165,6 +165,8 @@ export type AdminUser = {
   name: string;
   email: string;
   phone: string;
+  emailVerified: boolean;
+  phoneVerified: boolean;
   restaurantName: string;
   restaurantSlug: string;
   dishCount: number;
@@ -187,6 +189,8 @@ function mapAdminUserRecord(u: any): AdminUser {
     name: u.fullName?.trim() || u.email.split("@")[0],
     email: u.email,
     phone: u.phone || "",
+    emailVerified: Boolean(u.emailVerified ?? u.isVerified ?? true),
+    phoneVerified: Boolean(u.phoneVerified && u.phone),
     restaurantName:
       u.role === "SUPER_ADMIN"
         ? "Platform Administration"
@@ -1325,10 +1329,11 @@ function AdminPage() {
         throw new Error(data.error || "Failed to update phone number");
       }
       const updatedPhone = data.user?.phone || "";
+      const updatedPhoneVerified = Boolean(data.user?.phoneVerified ?? updatedPhone);
       setUsers((prev) =>
         prev.map((u) =>
           u.id === editingPhoneUser.id || u.email === editingPhoneUser.email
-            ? { ...u, phone: updatedPhone }
+            ? { ...u, phone: updatedPhone, phoneVerified: updatedPhoneVerified }
             : u
         )
       );
@@ -3931,7 +3936,7 @@ function AdminPage() {
             if (userRoleFilter === "owner" && u.role !== "owner") return false;
             if (userRoleFilter === "super_admin" && u.role !== "super_admin") return false;
             if (userRoleFilter === "empty_menu" && !(u.role === "owner" && u.dishCount === 0)) return false;
-            if (userRoleFilter === "no_phone" && Boolean(u.phone)) return false;
+            if (userRoleFilter === "no_phone" && (u.phoneVerified && Boolean(u.phone))) return false;
             if (!normalizedUserQ) return true;
             return (
               u.name.toLowerCase().includes(normalizedUserQ) ||
@@ -3991,7 +3996,7 @@ function AdminPage() {
                           Empty Menus ({users.filter((u) => u.role === "owner" && u.dishCount === 0).length})
                         </span>
                       ) : r === "no_phone" ? (
-                        `No Phone (${users.filter((u) => !u.phone).length})`
+                        `Mobile Pending (${users.filter((u) => !u.phoneVerified || !u.phone).length})`
                       ) : r === "super_admin" ? (
                         `Super Admins (${users.filter((u) => u.role === "super_admin").length})`
                       ) : r === "login_logs" ? (
@@ -4403,7 +4408,7 @@ function AdminPage() {
                                 {u.phone ? (
                                   <span className="font-semibold text-foreground">{u.phone}</span>
                                 ) : (
-                                  <span className="italic text-amber-600">No phone linked</span>
+                                  <span className="italic text-amber-600">Mobile Pending</span>
                                 )}
                               </span>
                               {u.role !== "super_admin" && (
@@ -4418,6 +4423,31 @@ function AdminPage() {
                                   {u.dishCount === 0 ? "Empty Menu" : `${u.dishCount} dishes • ${u.qrScans} scans`}
                                 </span>
                               )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <span
+                                className={cn(
+                                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border",
+                                  u.emailVerified
+                                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
+                                    : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
+                                )}
+                              >
+                                <Mail className="size-2.5" />
+                                Email: {u.emailVerified ? "Verified" : "Pending"}
+                              </span>
+                              <span
+                                className={cn(
+                                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border",
+                                  u.phoneVerified && u.phone
+                                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
+                                    : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
+                                )}
+                              >
+                                <Phone className="size-2.5" />
+                                Mobile: {u.phoneVerified && u.phone ? "Verified" : "Pending"}
+                              </span>
                             </div>
                           </div>
 
@@ -4587,6 +4617,28 @@ function AdminPage() {
                                         {u.role === "super_admin" ? "Admin" : "Owner"}
                                       </span>
                                     )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span
+                                      className={cn(
+                                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border",
+                                        u.emailVerified
+                                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
+                                          : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
+                                      )}
+                                    >
+                                      Email: {u.emailVerified ? "Verified" : "Pending"}
+                                    </span>
+                                    <span
+                                      className={cn(
+                                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border",
+                                        u.phoneVerified && u.phone
+                                          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
+                                          : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
+                                      )}
+                                    >
+                                      Mobile: {u.phoneVerified && u.phone ? "Verified" : "Pending"}
+                                    </span>
                                   </div>
                                   {u.isBanned ? (
                                     <span

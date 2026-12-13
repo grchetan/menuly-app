@@ -35,8 +35,22 @@ describe("Menuly Integration, Security, SEO & Responsive UI Suite", () => {
           passwordHash: "vitest_hash_placeholder",
           fullName: "Vitest Integration User",
           role: "RESTAURANT_OWNER",
+          isVerified: true,
+          emailVerified: true,
+          phoneVerified: true,
+          phone: "+919876543219",
         },
         select: { id: true, email: true, role: true, fullName: true },
+      });
+    } else {
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          isVerified: true,
+          emailVerified: true,
+          phoneVerified: true,
+          phone: "+919876543219",
+        },
       });
     }
     testUserId = user.id;
@@ -437,7 +451,21 @@ describe("Menuly Integration, Security, SEO & Responsive UI Suite", () => {
       expect(userAfterFirst?.loginCount).toBe(1);
       expect(userAfterFirst?.lastLoginMethod).toBe("SIGNUP_GOOGLE");
 
-      // Second visit (even if clicked from Create Account): returning user -> isNewUser: false, needsPhone: false, loginCount = 2
+      // Second visit while phone still unverified -> MUST still enforce needsPhone: true
+      const unverifiedPhoneSecondAuth = await handleGoogleAuth({
+        googleUser: { email: uniqueEmail, fullName: "Cafe Owner", emailVerified: true },
+        clientIp: "127.0.0.1",
+      });
+      expect(unverifiedPhoneSecondAuth.success).toBe(true);
+      expect(unverifiedPhoneSecondAuth.data?.isNewUser).toBe(false);
+      expect(unverifiedPhoneSecondAuth.data?.needsPhone).toBe(true);
+
+      // Simulate completing WhatsApp mobile verification -> third Google visit logs straight in (needsPhone: false)
+      await userStore.update(userAfterFirst!.id, {
+        phone: "+919876543288",
+        phoneVerified: true,
+      });
+
       const secondAuth = await handleGoogleAuth({
         googleUser: { email: uniqueEmail, fullName: "Cafe Owner", emailVerified: true },
         clientIp: "127.0.0.1",
@@ -447,7 +475,7 @@ describe("Menuly Integration, Security, SEO & Responsive UI Suite", () => {
       expect(secondAuth.data?.needsPhone).toBe(false);
 
       const userAfterSecond = await userStore.findByEmail(uniqueEmail);
-      expect(userAfterSecond?.loginCount).toBe(2);
+      expect(userAfterSecond?.loginCount).toBe(3);
       expect(userAfterSecond?.lastLoginMethod).toBe("GOOGLE");
     });
 

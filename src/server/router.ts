@@ -410,12 +410,15 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         );
       }
       const customRedirect = getSafeRedirectPath(url.searchParams.get("redirect"), "");
+      const authMode = url.searchParams.get("mode") === "signup" ? "signup" : "login";
       const origin = url.origin;
       const redirectUri = encodeURIComponent(`${origin}/api/auth/google/callback`);
-      const stateParam = customRedirect ? `&state=${encodeURIComponent(customRedirect)}` : "";
+      const encodedState = encodeURIComponent(
+        JSON.stringify({ redirect: customRedirect, mode: authMode })
+      );
       const googleOAuthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(
         config.clientId
-      )}&redirect_uri=${redirectUri}&response_type=code&scope=openid%20email%20profile&access_type=offline&prompt=select_account${stateParam}`;
+      )}&redirect_uri=${redirectUri}&response_type=code&scope=openid%20email%20profile&access_type=offline&prompt=select_account&state=${encodedState}`;
 
       return new Response(null, {
         status: 302,
@@ -429,7 +432,16 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
     if (pathname === "/api/auth/google/callback" && request.method === "GET") {
       const code = url.searchParams.get("code");
       const error = url.searchParams.get("error");
-      const safeState = getSafeRedirectPath(url.searchParams.get("state"), "");
+      const rawState = url.searchParams.get("state") || "";
+      let safeState = getSafeRedirectPath(rawState, "");
+      try {
+        if (rawState.startsWith("{")) {
+          const parsedState = JSON.parse(rawState) as { redirect?: string };
+          safeState = getSafeRedirectPath(parsedState?.redirect, "");
+        }
+      } catch {
+        safeState = getSafeRedirectPath(rawState, "");
+      }
       if (error || !code) {
         return new Response(null, {
           status: 302,
@@ -449,7 +461,9 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         return new Response(null, {
           status: 302,
           headers: {
-            Location: `/auth?error=${encodeURIComponent("Failed to verify Google account credentials.")}`,
+            Location: `/auth?error=${encodeURIComponent(
+              "Failed to verify Google account credentials or Google email is not verified."
+            )}${safeState ? `&redirect=${encodeURIComponent(safeState)}` : ""}`,
           },
         });
       }
@@ -463,21 +477,28 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         return new Response(null, {
           status: 302,
           headers: {
-            Location: `/auth?error=${encodeURIComponent(res.error || "Authentication failed.")}`,
+            Location: `/auth?error=${encodeURIComponent(res.error || "Authentication failed.")}${
+              safeState ? `&redirect=${encodeURIComponent(safeState)}` : ""
+            }`,
           },
         });
       }
 
       const targetPath = safeState || (res.data.user?.role === "SUPER_ADMIN" ? "/admin" : "/dashboard");
-      const extraFlags = res.data.needsPhone ? "&is_new=1&needs_phone=1" : "";
+      const needsPhone = Boolean(
+        res.data.needsPhone || res.data.requiresPhoneVerification || !res.data.user?.phoneVerified
+      );
+      const extraFlags = needsPhone
+        ? `&is_new=${res.data.isNewUser ? "1" : "0"}&needs_phone=1`
+        : "";
       const responseHeaders: Record<string, string> = {
         Location: `/auth?google_token=${encodeURIComponent(res.data.token)}&redirect=${encodeURIComponent(
           targetPath
         )}${extraFlags}`,
+        "Set-Cookie": needsPhone
+          ? buildClearSessionCookieHeader(request)
+          : buildSessionCookieHeader(res.data.token, request),
       };
-      if (!res.data.needsPhone) {
-        responseHeaders["Set-Cookie"] = buildSessionCookieHeader(res.data.token, request);
-      }
       return new Response(null, {
         status: 302,
         headers: responseHeaders,
@@ -609,7 +630,11 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         clientIp,
         userAgent: request.headers.get("user-agent") || undefined,
       });
-      return json(res, res.status);
+      const cookieHeaders: Record<string, string> =
+        res.success && res.data?.token && !res.data?.needsPhone && !res.data?.requiresPhoneVerification
+          ? { "Set-Cookie": buildSessionCookieHeader(res.data.token, request) }
+          : {};
+      return json(res, res.status, cookieHeaders);
     }
 
     // --------------------------------------------------------------------------
@@ -654,12 +679,59 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
     }
 
     // --------------------------------------------------------------------------
-    // 8. GET CURRENT USER: GET /api/auth/me
+    // 8. GET CURRENT USER & VERIFICATION STATUS: GET /api/auth/me & GET /api/user/status
     // --------------------------------------------------------------------------
-    if (pathname === "/api/auth/me" && request.method === "GET") {
+    if ((pathname === "/api/auth/me" || pathname === "/api/user/status") && request.method === "GET") {
       const token = extractBearerToken(request);
       const res = await getCurrentUser(token);
-      return json(res, res.status);
+      if (!res.success || !res.data?.user) {
+        const errUser = await (async () => {
+          const auth = token ? verifyAccessToken(token) : null;
+          return auth ? await userStore.findById(auth.userId) : null;
+        })();
+        if (errUser?.deletedAt) {
+          return json(
+            {
+              success: false,
+              error: "Menuly Official: Your account has been deleted by administration.",
+              code: "ACCOUNT_DELETED",
+              isDeleted: true,
+            },
+            403
+          );
+        }
+        if (errUser?.isBanned) {
+          return json(
+            {
+              success: false,
+              error: errUser.banReason || "Your account has been suspended by Menuly Administration.",
+              code: "ACCOUNT_BANNED",
+              isBanned: true,
+              banReason: errUser.banReason,
+            },
+            403
+          );
+        }
+        return json(
+          {
+            success: false,
+            error: res.error || "Not authenticated.",
+            code: res.status === 401 ? "UNAUTHORIZED" : "AUTH_ERROR",
+          },
+          res.status
+        );
+      }
+
+      const u = res.data.user;
+      return json({
+        success: true,
+        user: u,
+        token: res.data.token,
+        requiresEmailVerification: res.data.requiresEmailVerification,
+        requiresPhoneVerification: res.data.requiresPhoneVerification,
+        verificationComplete: res.data.verificationComplete,
+        data: res.data,
+      });
     }
 
     // --------------------------------------------------------------------------
@@ -671,6 +743,25 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
       const auth = verifyAccessToken(token);
       if (!auth) return json({ error: "Session expired. Please log in again." }, 401);
 
+      // Security: Check if user has completed both Email and WhatsApp verification
+      const currentUser = await userStore.findById(auth.userId);
+      if (!currentUser || currentUser.deletedAt || currentUser.isBanned) {
+        return json({ error: "Account unavailable or suspended." }, 403);
+      }
+      const isEmailVerified = Boolean(currentUser.emailVerified || currentUser.isVerified);
+      const isPhoneVerified = Boolean(currentUser.phoneVerified && currentUser.phone && currentUser.phone.trim());
+      if (auth.tokenType === "onboarding" || !isEmailVerified || !isPhoneVerified) {
+        return json(
+          {
+            error: "Please verify your Email and WhatsApp mobile number before editing your profile.",
+            code: !isEmailVerified ? "EMAIL_VERIFICATION_REQUIRED" : "PHONE_VERIFICATION_REQUIRED",
+            requiresPhoneVerification: isEmailVerified && !isPhoneVerified,
+            needsPhone: isEmailVerified && !isPhoneVerified,
+          },
+          403
+        );
+      }
+
       const rate = checkRateLimit(`profile:${auth.userId}:${clientIp}`, AuthRateLimits.PROFILE_UPDATE);
       if (!rate.allowed) {
         return json({ error: `Too many profile updates. Please wait ${rate.resetInSeconds}s.` }, 429);
@@ -680,7 +771,6 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
       const body = sanitizeObject(rawBody);
 
       // Security: Check if user is attempting to change phone number without OTP verification
-      const currentUser = await userStore.findById(auth.userId);
       if (body.phone !== undefined && body.phone !== null) {
         const cleanNew = body.phone.replace(/\D/g, "").slice(-10);
         const cleanExisting = currentUser?.phone ? currentUser.phone.replace(/\D/g, "").slice(-10) : "";
@@ -911,57 +1001,7 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
     }
 
     // --------------------------------------------------------------------------
-    // USER STATUS / VERIFICATION: GET /api/user/status & GET /api/auth/me
-    // --------------------------------------------------------------------------
-    if ((pathname === "/api/user/status" || pathname === "/api/auth/me") && request.method === "GET") {
-      const token = extractBearerToken(request);
-      if (!token) {
-        return json({ error: "Authentication required", code: "UNAUTHORIZED" }, 401);
-      }
-      const auth = verifyAccessToken(token);
-      if (!auth) {
-        return json({ error: "Session expired. Please log in again.", code: "TOKEN_EXPIRED" }, 401);
-      }
-      const user = await userStore.findById(auth.userId);
-      if (!user) {
-        return json({
-          error: "Session expired or user account not found. Please log in again.",
-          code: "UNAUTHORIZED",
-        }, 401);
-      }
-      if (user.deletedAt) {
-        return json({
-          error: "Menuly Official: Your account has been deleted by administration.",
-          code: "ACCOUNT_DELETED",
-          isDeleted: true,
-        }, 403);
-      }
-      if (user.isBanned) {
-        return json({
-          error: user.banReason || "Your account has been suspended by Menuly Administration.",
-          code: "ACCOUNT_BANNED",
-          isBanned: true,
-          banReason: user.banReason,
-        }, 403);
-      }
-      return json({
-        success: true,
-        user: {
-          id: user.id,
-          email: user.email,
-          fullName: user.fullName,
-          restaurantName: user.restaurantName ?? null,
-          phone: user.phone,
-          role: user.role,
-          isVerified: user.isVerified,
-          loginCount: user.loginCount ?? 0,
-          lastLoginAt: user.lastLoginAt ?? null,
-        },
-      });
-    }
-
-    // --------------------------------------------------------------------------
-    // RESTAURANT OWNER APIs (Protected with JWT)
+    // RESTAURANT OWNER APIs (Protected with JWT + Full Email & Phone Verification)
     // --------------------------------------------------------------------------
     if (pathname.startsWith("/api/restaurant/")) {
       const token = extractBearerToken(request);
@@ -995,6 +1035,23 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
           isBanned: true,
           banReason: user.banReason,
         }, 403);
+      }
+
+      const hasVerifiedEmail = Boolean(user.emailVerified || user.isVerified);
+      const hasVerifiedPhone = Boolean(user.phoneVerified && user.phone && user.phone.trim());
+      if (auth.tokenType === "onboarding" || !hasVerifiedEmail || !hasVerifiedPhone) {
+        return json(
+          {
+            error: !hasVerifiedEmail
+              ? "Please verify your email address to access your restaurant dashboard."
+              : "Please verify your WhatsApp mobile number to activate your restaurant dashboard.",
+            code: !hasVerifiedEmail ? "EMAIL_VERIFICATION_REQUIRED" : "PHONE_VERIFICATION_REQUIRED",
+            requiresEmailVerification: !hasVerifiedEmail,
+            requiresPhoneVerification: hasVerifiedEmail && !hasVerifiedPhone,
+            needsPhone: hasVerifiedEmail && !hasVerifiedPhone,
+          },
+          403
+        );
       }
 
       // 1. GET /api/restaurant/my-menu
@@ -1864,7 +1921,7 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         );
       }
 
-      // GET /api/admin/users (Strictly verified platform users only, active / not in trash)
+      // GET /api/admin/users (Strictly verified email accounts, showing independent email + mobile status)
       if (pathname === "/api/admin/users" && request.method === "GET") {
         const users = await prisma.user.findMany({
           where: { isVerified: true, deletedAt: null },
@@ -1877,6 +1934,8 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
             restaurantName: true,
             phone: true,
             isVerified: true,
+            emailVerified: true,
+            phoneVerified: true,
             isBanned: true,
             banReason: true,
             loginCount: true,
@@ -1909,6 +1968,8 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
           success: true,
           users: users.map((u) => {
             const rest = u.restaurants[0] || null;
+            const emailVerified = Boolean(u.emailVerified || u.isVerified);
+            const phoneVerified = Boolean(u.phoneVerified && u.phone && u.phone.trim());
             return {
               id: u.id,
               email: u.email,
@@ -1916,7 +1977,9 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
               fullName: u.fullName,
               restaurantName: u.restaurantName ?? null,
               phone: u.phone,
-              isVerified: u.isVerified,
+              isVerified: emailVerified,
+              emailVerified,
+              phoneVerified,
               isBanned: u.isBanned ?? false,
               banReason: u.banReason ?? null,
               loginCount: u.loginCount ?? 0,
@@ -2195,8 +2258,11 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         // Update user record
         const updatedUser = await prisma.user.update({
           where: { id: target.id },
-          data: { phone: formattedPhone },
-          select: { id: true, email: true, phone: true, fullName: true, role: true },
+          data: {
+            phone: formattedPhone,
+            phoneVerified: Boolean(formattedPhone),
+          },
+          select: { id: true, email: true, phone: true, phoneVerified: true, fullName: true, role: true },
         });
 
         // Sync with restaurant(s) owned by this user

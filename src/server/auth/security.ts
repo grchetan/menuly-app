@@ -14,6 +14,9 @@ export interface TokenPayload {
   role: "SUPER_ADMIN" | "RESTAURANT_OWNER" | "STAFF";
   fullName?: string | null;
   phone?: string | null;
+  emailVerified?: boolean;
+  phoneVerified?: boolean;
+  tokenType?: "session" | "onboarding";
 }
 
 /**

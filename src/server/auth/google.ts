@@ -31,12 +31,17 @@ export interface GoogleAuthResult {
       email: string;
       role: string;
       fullName: string | null;
+      restaurantName?: string | null;
       phone?: string | null;
+      emailVerified?: boolean;
+      phoneVerified?: boolean;
     };
     token?: string;
     refreshToken?: string;
     isNewUser?: boolean;
     needsPhone?: boolean;
+    requiresPhoneVerification?: boolean;
+    verificationComplete?: boolean;
   };
 }
 
@@ -180,14 +185,17 @@ export async function exchangeGoogleAuthCode(params: {
           sub?: string;
           picture?: string;
         };
-        if (userInfo.email) {
+        if (userInfo.email && userInfo.email_verified === true) {
           return {
             email: userInfo.email,
             fullName: userInfo.name || null,
             sub: userInfo.sub || null,
             picture: userInfo.picture || null,
-            emailVerified: Boolean(userInfo.email_verified),
+            emailVerified: true,
           };
+        }
+        if (userInfo.email && userInfo.email_verified !== true) {
+          console.warn("[Google Auth] Unverified Google userinfo email:", userInfo.email);
         }
       }
     }
@@ -217,6 +225,15 @@ export async function handleGoogleAuth(params: {
       success: false,
       status: 400,
       error: "Google account did not provide a valid email address.",
+    };
+  }
+
+  // Strictly require Google's cryptographic email_verified confirmation
+  if (!googleUser.emailVerified) {
+    return {
+      success: false,
+      status: 403,
+      error: "Your Google email address is not verified by Google. Please verify your email or sign up using Email OTP.",
     };
   }
 
@@ -269,30 +286,50 @@ export async function handleGoogleAuth(params: {
   }
 
   if (user) {
-    // Since Google verified the email, ensure user is marked as verified
-    if (!user.isVerified) {
-      const updated = await userStore.update(user.id, { isVerified: true });
-      if (updated) user = updated;
+    // Google confirmed this email is verified; ensure DB emailVerified/isVerified stay true
+    const updatePatch: Partial<{
+      isVerified: boolean;
+      emailVerified: boolean;
+      fullName: string | null;
+      restaurantName: string | null;
+    }> = {};
+    if (!user.isVerified || !user.emailVerified) {
+      updatePatch.isVerified = true;
+      updatePatch.emailVerified = true;
     }
-
     // If existing user has no fullName and Google provides one, update it
     if (!user.fullName && googleUser.fullName) {
-      const updated = await userStore.update(user.id, {
-        fullName: googleUser.fullName.trim(),
-      });
+      updatePatch.fullName = googleUser.fullName.trim();
+    }
+
+    // Inherit any pending registration restaurantName if existing account didn't have one
+    const pending = await pendingRegistrationStore.findByEmail(rawEmail).catch(() => null);
+    if (!user.restaurantName && pending?.restaurantName) {
+      updatePatch.restaurantName = pending.restaurantName;
+    }
+
+    if (Object.keys(updatePatch).length > 0) {
+      const updated = await userStore.update(user.id, updatePatch);
       if (updated) user = updated;
     }
 
-    // Clean up any pending registration for this email
-    await pendingRegistrationStore.delete(rawEmail).catch(() => {});
+    // Clean up any leftover pending registration for this email
+    if (pending) {
+      await pendingRegistrationStore.delete(rawEmail).catch(() => {});
+    }
 
-    // Sign session tokens
+    const isPhoneVerified = Boolean(user.phoneVerified && user.phone && user.phone.trim());
+    const needsPhone = !isPhoneVerified;
+
     const payload: TokenPayload = {
       userId: user.id,
       email: user.email,
       role: user.role,
       fullName: user.fullName,
       phone: user.phone,
+      emailVerified: true,
+      phoneVerified: isPhoneVerified,
+      tokenType: needsPhone ? "onboarding" : "session",
     };
 
     const token = signAccessToken(payload);
@@ -309,25 +346,33 @@ export async function handleGoogleAuth(params: {
     return {
       success: true,
       status: 200,
-      message: `Welcome back, ${user.fullName || "User"}! Signed in with Google.`,
+      message: needsPhone
+        ? "Email verified! Please verify your WhatsApp mobile number to continue."
+        : `Welcome back, ${user.fullName || "User"}! Signed in with Google.`,
       data: {
         user: {
           id: user.id,
           email: user.email,
           role: user.role,
           fullName: user.fullName,
+          restaurantName: user.restaurantName ?? null,
           phone: user.phone,
+          emailVerified: true,
+          phoneVerified: isPhoneVerified,
         },
         token,
-        refreshToken,
+        ...(needsPhone ? {} : { refreshToken }),
         isNewUser: false,
-        needsPhone: false,
+        needsPhone,
+        requiresPhoneVerification: needsPhone,
+        verificationComplete: !needsPhone,
       },
     };
   }
 
   // 2. New User Registration via Google
-  // Clean up any pending incomplete registration sessions
+  // Preserve any pending restaurantName/fullName if user had started Email signup before clicking Google
+  const pending = await pendingRegistrationStore.findByEmail(rawEmail).catch(() => null);
   await pendingRegistrationStore.delete(rawEmail).catch(() => {});
 
   // Generate strong random password hash so user account is protected
@@ -336,6 +381,7 @@ export async function handleGoogleAuth(params: {
 
   const fallbackName =
     googleUser.fullName?.trim() ||
+    pending?.fullName?.trim() ||
     rawEmail
       .split("@")[0]
       ?.replace(/[._-]+/g, " ")
@@ -346,8 +392,11 @@ export async function handleGoogleAuth(params: {
     email: rawEmail,
     passwordHash,
     fullName: fallbackName,
+    ...(pending?.restaurantName ? { restaurantName: pending.restaurantName } : {}),
     role: "RESTAURANT_OWNER",
-    isVerified: true, // Google accounts are pre-verified!
+    isVerified: true,
+    emailVerified: true,
+    phoneVerified: false,
   });
 
   const payload: TokenPayload = {
@@ -355,11 +404,13 @@ export async function handleGoogleAuth(params: {
     email: newUser.email,
     role: newUser.role,
     fullName: newUser.fullName,
-    phone: newUser.phone,
+    phone: null,
+    emailVerified: true,
+    phoneVerified: false,
+    tokenType: "onboarding",
   };
 
   const token = signAccessToken(payload);
-  const { token: refreshToken } = generateRefreshToken();
 
   await userStore.recordLogin({
     userId: newUser.id,
@@ -388,12 +439,16 @@ export async function handleGoogleAuth(params: {
         email: newUser.email,
         role: newUser.role,
         fullName: newUser.fullName,
+        restaurantName: newUser.restaurantName ?? null,
         phone: newUser.phone,
+        emailVerified: true,
+        phoneVerified: false,
       },
       token,
-      refreshToken,
       isNewUser: true,
-      needsPhone: !newUser.phone,
+      needsPhone: true,
+      requiresPhoneVerification: true,
+      verificationComplete: false,
     },
   };
 }

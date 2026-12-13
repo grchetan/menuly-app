@@ -11,6 +11,8 @@ export interface StoredUser {
   phone: string | null;
   role: UserRole;
   isVerified: boolean;
+  emailVerified?: boolean;
+  phoneVerified?: boolean;
   isBanned?: boolean;
   banReason?: string | null;
   deletedAt?: Date | null;
@@ -49,6 +51,8 @@ const devUsers = new Map<string, StoredUser>([
       phone: "+919876543210",
       role: "SUPER_ADMIN",
       isVerified: true,
+      emailVerified: true,
+      phoneVerified: true,
       createdAt: new Date(),
       updatedAt: new Date(),
     },
@@ -70,6 +74,31 @@ function isPrismaAvailable(): boolean {
   }
   const dbUrl = process.env["DATABASE_URL"];
   return Boolean(dbUrl) && !dbUrl?.includes("localhost:5432");
+}
+
+function mapPrismaUser(u: any): StoredUser {
+  const emailVerified = Boolean(u.emailVerified || u.isVerified);
+  const phoneVerified = Boolean(u.phoneVerified);
+  return {
+    id: u.id,
+    email: u.email,
+    passwordHash: u.passwordHash,
+    fullName: u.fullName,
+    restaurantName: u.restaurantName ?? null,
+    phone: u.phone,
+    role: u.role as UserRole,
+    isVerified: emailVerified,
+    emailVerified,
+    phoneVerified,
+    isBanned: u.isBanned ?? false,
+    banReason: u.banReason ?? null,
+    deletedAt: u.deletedAt ?? null,
+    loginCount: u.loginCount ?? 0,
+    lastLoginAt: u.lastLoginAt ?? null,
+    lastLoginMethod: u.lastLoginMethod ?? null,
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
+  };
 }
 
 /**
@@ -127,27 +156,7 @@ export const userStore = {
     if (isPrismaAvailable()) {
       try {
         const u = await prisma.user.findUnique({ where: { email: normalized } });
-        if (u) {
-          return {
-            id: u.id,
-            email: u.email,
-            passwordHash: u.passwordHash,
-            fullName: u.fullName,
-            restaurantName: u.restaurantName ?? null,
-            phone: u.phone,
-            role: u.role as UserRole,
-            isVerified: u.isVerified,
-            isBanned: u.isBanned ?? false,
-            banReason: u.banReason ?? null,
-            deletedAt: u.deletedAt ?? null,
-            loginCount: u.loginCount ?? 0,
-            lastLoginAt: u.lastLoginAt ?? null,
-            lastLoginMethod: u.lastLoginMethod ?? null,
-            createdAt: u.createdAt,
-            updatedAt: u.updatedAt,
-          };
-        }
-        return null;
+        return u ? mapPrismaUser(u) : null;
       } catch {
         // Fall back to dev store if database query fails
       }
@@ -159,27 +168,7 @@ export const userStore = {
     if (isPrismaAvailable()) {
       try {
         const u = await prisma.user.findUnique({ where: { id } });
-        if (u) {
-          return {
-            id: u.id,
-            email: u.email,
-            passwordHash: u.passwordHash,
-            fullName: u.fullName,
-            restaurantName: u.restaurantName ?? null,
-            phone: u.phone,
-            role: u.role as UserRole,
-            isVerified: u.isVerified,
-            isBanned: u.isBanned ?? false,
-            banReason: u.banReason ?? null,
-            deletedAt: u.deletedAt ?? null,
-            loginCount: u.loginCount ?? 0,
-            lastLoginAt: u.lastLoginAt ?? null,
-            lastLoginMethod: u.lastLoginMethod ?? null,
-            createdAt: u.createdAt,
-            updatedAt: u.updatedAt,
-          };
-        }
-        return null;
+        return u ? mapPrismaUser(u) : null;
       } catch {
         // Fall back
       }
@@ -191,26 +180,7 @@ export const userStore = {
     if (process.env["DATABASE_URL"] && !process.env["DATABASE_URL"].includes("localhost:5432")) {
       try {
         const u = await prisma.user.findUnique({ where: { id } });
-        if (u) {
-          return {
-            id: u.id,
-            email: u.email,
-            passwordHash: u.passwordHash,
-            fullName: u.fullName,
-            restaurantName: u.restaurantName ?? null,
-            phone: u.phone,
-            role: u.role as UserRole,
-            isVerified: u.isVerified,
-            isBanned: u.isBanned ?? false,
-            banReason: u.banReason ?? null,
-            deletedAt: u.deletedAt ?? null,
-            loginCount: u.loginCount ?? 0,
-            lastLoginAt: u.lastLoginAt ?? null,
-            lastLoginMethod: u.lastLoginMethod ?? null,
-            createdAt: u.createdAt,
-            updatedAt: u.updatedAt,
-          };
-        }
+        return u ? mapPrismaUser(u) : null;
       } catch {
         // Ignore fallback lookup errors
       }
@@ -237,27 +207,7 @@ export const userStore = {
             ],
           },
         });
-        if (u) {
-          return {
-            id: u.id,
-            email: u.email,
-            passwordHash: u.passwordHash,
-            fullName: u.fullName,
-            restaurantName: u.restaurantName ?? null,
-            phone: u.phone,
-            role: u.role as UserRole,
-            isVerified: u.isVerified,
-            isBanned: u.isBanned ?? false,
-            banReason: u.banReason ?? null,
-            deletedAt: u.deletedAt ?? null,
-            loginCount: u.loginCount ?? 0,
-            lastLoginAt: u.lastLoginAt ?? null,
-            lastLoginMethod: u.lastLoginMethod ?? null,
-            createdAt: u.createdAt,
-            updatedAt: u.updatedAt,
-          };
-        }
-        return null;
+        return u ? mapPrismaUser(u) : null;
       } catch {
         // Fall back to devUsers
       }
@@ -287,10 +237,14 @@ export const userStore = {
     phone?: string;
     role?: UserRole;
     isVerified?: boolean;
+    emailVerified?: boolean;
+    phoneVerified?: boolean;
   }): Promise<StoredUser> {
     const normalized = data.email.toLowerCase().trim();
     const cleanPhone = data.phone?.trim() || null;
     const cleanRestaurantName = data.restaurantName?.trim() || null;
+    const emailVerified = Boolean(data.emailVerified ?? data.isVerified ?? false);
+    const phoneVerified = Boolean(data.phoneVerified ?? false);
     const newUser: StoredUser = {
       id: `usr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       email: normalized,
@@ -299,7 +253,9 @@ export const userStore = {
       restaurantName: cleanRestaurantName,
       phone: cleanPhone,
       role: data.role || "RESTAURANT_OWNER",
-      isVerified: data.isVerified || false,
+      isVerified: emailVerified,
+      emailVerified,
+      phoneVerified,
       loginCount: 0,
       lastLoginAt: null,
       lastLoginMethod: null,
@@ -317,25 +273,13 @@ export const userStore = {
             restaurantName: cleanRestaurantName,
             phone: cleanPhone,
             role: data.role || "RESTAURANT_OWNER",
-            isVerified: data.isVerified || false,
+            isVerified: emailVerified,
+            emailVerified,
+            phoneVerified,
           },
         });
         emailCheckFastCache.delete(normalized);
-        return {
-          id: u.id,
-          email: u.email,
-          passwordHash: u.passwordHash,
-          fullName: u.fullName,
-          restaurantName: u.restaurantName ?? null,
-          phone: u.phone,
-          role: u.role as UserRole,
-          isVerified: u.isVerified,
-          loginCount: u.loginCount ?? 0,
-          lastLoginAt: u.lastLoginAt ?? null,
-          lastLoginMethod: u.lastLoginMethod ?? null,
-          createdAt: u.createdAt,
-          updatedAt: u.updatedAt,
-        };
+        return mapPrismaUser(u);
       } catch {
         // fallback
       }
@@ -355,12 +299,19 @@ export const userStore = {
       restaurantName: string | null;
       phone: string | null;
       isVerified: boolean;
+      emailVerified: boolean;
+      phoneVerified: boolean;
       role: UserRole;
       isBanned: boolean;
       banReason: string | null;
       deletedAt: Date | null;
     }>
   ): Promise<StoredUser | null> {
+    const normalizedData = {
+      ...data,
+      ...(data.emailVerified !== undefined ? { isVerified: data.emailVerified } : {}),
+      ...(data.isVerified !== undefined && data.emailVerified === undefined ? { emailVerified: data.isVerified } : {}),
+    };
     const canUseRemoteDb =
       isPrismaAvailable() ||
       Boolean(process.env["DATABASE_URL"] && !process.env["DATABASE_URL"].includes("localhost:5432"));
@@ -369,27 +320,10 @@ export const userStore = {
       try {
         const u = await prisma.user.update({
           where: { id },
-          data,
+          data: normalizedData,
         });
         emailCheckFastCache.delete(u.email.toLowerCase().trim());
-        return {
-          id: u.id,
-          email: u.email,
-          passwordHash: u.passwordHash,
-          fullName: u.fullName,
-          restaurantName: u.restaurantName ?? null,
-          phone: u.phone,
-          role: u.role as UserRole,
-          isVerified: u.isVerified,
-          isBanned: u.isBanned ?? false,
-          banReason: u.banReason ?? null,
-          deletedAt: u.deletedAt ?? null,
-          loginCount: u.loginCount ?? 0,
-          lastLoginAt: u.lastLoginAt ?? null,
-          lastLoginMethod: u.lastLoginMethod ?? null,
-          createdAt: u.createdAt,
-          updatedAt: u.updatedAt,
-        };
+        return mapPrismaUser(u);
       } catch {
         // fallback
       }
@@ -400,13 +334,13 @@ export const userStore = {
         emailCheckFastCache.delete(email.toLowerCase().trim());
         const updated = {
           ...u,
-          ...data,
+          ...normalizedData,
           updatedAt: new Date(),
         };
-        if (data.email && data.email !== email) {
+        if (normalizedData.email && normalizedData.email !== email) {
           devUsers.delete(email);
-          devUsers.set(data.email, updated);
-          emailCheckFastCache.delete(data.email.toLowerCase().trim());
+          devUsers.set(normalizedData.email, updated);
+          emailCheckFastCache.delete(normalizedData.email.toLowerCase().trim());
         } else {
           devUsers.set(email, updated);
         }
@@ -419,27 +353,10 @@ export const userStore = {
       try {
         const u = await prisma.user.update({
           where: { id },
-          data,
+          data: normalizedData,
         });
         emailCheckFastCache.delete(u.email.toLowerCase().trim());
-        return {
-          id: u.id,
-          email: u.email,
-          passwordHash: u.passwordHash,
-          fullName: u.fullName,
-          restaurantName: u.restaurantName ?? null,
-          phone: u.phone,
-          role: u.role as UserRole,
-          isVerified: u.isVerified,
-          isBanned: u.isBanned ?? false,
-          banReason: u.banReason ?? null,
-          deletedAt: u.deletedAt ?? null,
-          loginCount: u.loginCount ?? 0,
-          lastLoginAt: u.lastLoginAt ?? null,
-          lastLoginMethod: u.lastLoginMethod ?? null,
-          createdAt: u.createdAt,
-          updatedAt: u.updatedAt,
-        };
+        return mapPrismaUser(u);
       } catch {
         // Ignore fallback update errors
       }
@@ -453,20 +370,7 @@ export const userStore = {
         const users = await prisma.user.findMany({
           orderBy: { createdAt: "desc" },
         });
-        return users.map((u) => ({
-          id: u.id,
-          email: u.email,
-          passwordHash: u.passwordHash,
-          fullName: u.fullName,
-          phone: u.phone,
-          role: u.role as UserRole,
-          isVerified: u.isVerified,
-          isBanned: u.isBanned ?? false,
-          banReason: u.banReason ?? null,
-          deletedAt: u.deletedAt ?? null,
-          createdAt: u.createdAt,
-          updatedAt: u.updatedAt,
-        }));
+        return users.map(mapPrismaUser);
       } catch {
         // fallback
       }
@@ -617,20 +521,7 @@ export const userStore = {
         if (isBanned) {
           await prisma.session.deleteMany({ where: { userId } }).catch(() => {});
         }
-        return {
-          id: u.id,
-          email: u.email,
-          passwordHash: u.passwordHash,
-          fullName: u.fullName,
-          phone: u.phone,
-          role: u.role as UserRole,
-          isVerified: u.isVerified,
-          isBanned: u.isBanned,
-          banReason: u.banReason,
-          deletedAt: u.deletedAt,
-          createdAt: u.createdAt,
-          updatedAt: u.updatedAt,
-        };
+        return mapPrismaUser(u);
       } catch {
         return null;
       }
