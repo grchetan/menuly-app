@@ -32,6 +32,7 @@ model User {
   isVerified      Boolean   @default(false) @map("is_verified")
   emailVerified   Boolean   @default(false) @map("email_verified")
   phoneVerified   Boolean   @default(false) @map("phone_verified")
+  isDemo          Boolean   @default(false) @map("is_demo")
   isBanned        Boolean   @default(false) @map("is_banned")
   banReason       String?   @map("ban_reason")
   deletedAt       DateTime? @map("deleted_at")
@@ -149,6 +150,7 @@ model Restaurant {
   description   String?
   profileVisits Int               @default(0) @map("profile_visits")
   isFeatured    Boolean           @default(false) @map("is_featured")
+  isDemo        Boolean           @default(false) @map("is_demo")
   galleryPhotos Json              @default("[]") @map("gallery_photos")
   deletedAt     DateTime?         @map("deleted_at")
   qrFg      String    @default("#2e7d52") @map("qr_fg")

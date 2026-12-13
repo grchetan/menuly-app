@@ -1145,7 +1145,7 @@ export function MenuView({
                 </span>
               </div>
 
-              <div className="space-y-3.5">
+              <div className="grid grid-cols-1 gap-3">
                 {catItems.map((i) => {
                   const inCartQty = cart[i.id]?.quantity || 0;
                   return (
@@ -1153,41 +1153,56 @@ export function MenuView({
                       key={i.id}
                       onClick={() => setSelectedDish(i)}
                       className={cn(
-                        "group flex items-start justify-between rounded-2xl border border-border/70 bg-card shadow-xs hover:shadow-soft hover:border-orange-500/40 transition-all duration-200 cursor-pointer",
-                        compact ? "p-2.5 rounded-xl gap-2.5" : "p-3.5 sm:p-4 gap-3",
+                        "group flex items-stretch justify-between rounded-2xl border border-border/75 bg-card shadow-xs hover:shadow-soft hover:border-orange-500/40 transition-all duration-200 cursor-pointer",
+                        compact ? "p-2.5 rounded-xl gap-3 min-h-[88px]" : "p-3.5 sm:p-4 gap-3.5 sm:gap-4 min-h-[112px]",
                         !i.available && "opacity-60 bg-muted/20"
                       )}
                     >
-                      {/* Left: Dish Details */}
-                      <div className="min-w-0 flex-1 space-y-1 pr-2 sm:pr-3">
-                        {!i.available && (
-                          <span className="inline-block rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider mb-0.5">
-                            Out of stock
-                          </span>
-                        )}
-
-                        <div className="flex items-start gap-1.5">
-                          <span className="mt-1 shrink-0">
+                      {/* Left: Balanced Veg Mark, Clean Sans Title, Description & Price */}
+                      <div className="min-w-0 flex-1 flex flex-col justify-between py-0.5">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <VegMark veg={i.is_veg} />
-                          </span>
-                          <h3 className="font-bold text-sm sm:text-base text-foreground leading-snug group-hover:text-orange-600 transition-colors line-clamp-2 break-words">
+                            <span
+                              className={cn(
+                                "text-[10px] font-bold uppercase tracking-wider",
+                                i.is_veg
+                                  ? "text-emerald-700 dark:text-emerald-400"
+                                  : "text-rose-700 dark:text-rose-400"
+                              )}
+                            >
+                              {i.is_veg ? "Pure Veg" : "Non-Veg"}
+                            </span>
+                            {!i.available && (
+                              <span className="inline-block rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider">
+                                Out of stock
+                              </span>
+                            )}
+                          </div>
+
+                          <h3 className="font-sans font-bold text-[15px] sm:text-base text-foreground leading-snug group-hover:text-orange-600 transition-colors line-clamp-2 break-words">
                             {i.name}
                           </h3>
+
+                          {i.description && (
+                            <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
+                              {i.description}
+                            </p>
+                          )}
                         </div>
 
-                        <p className="font-extrabold text-sm sm:text-base text-orange-600 dark:text-orange-400">
-                          {formatPrice(i.price)}
-                        </p>
-
-                        {i.description && (
-                          <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
-                            {i.description}
+                        <div className="pt-2 flex items-center gap-2">
+                          <p className="font-sans font-extrabold text-sm sm:text-base text-orange-600 dark:text-orange-400">
+                            {formatPrice(i.price)}
                           </p>
-                        )}
+                          <span className="hidden sm:inline-block text-[11px] font-medium text-muted-foreground/70 opacity-0 group-hover:opacity-100 transition-opacity">
+                            • View details
+                          </span>
+                        </div>
                       </div>
 
-                      {/* Right: Dish Photo & Add Button */}
-                      <div className="flex flex-col items-center gap-2 shrink-0">
+                      {/* Right: Dish Photo & Snapped Add Button */}
+                      <div className="flex flex-col items-center justify-between gap-2 shrink-0">
                         {(() => {
                           const dishImg = i.image_url || getSmartDishImageUrl(i.name, c.name, i.is_veg);
                           return (
@@ -1214,24 +1229,24 @@ export function MenuView({
                         {i.available && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="mt-1"
+                            className={cn(compact ? "w-16" : "w-20 sm:w-24")}
                           >
                             {inCartQty > 0 ? (
-                              <div className="flex items-center gap-1.5 rounded-full bg-orange-500/10 border border-orange-500/40 px-2 py-0.5 shadow-xs">
+                              <div className="flex items-center justify-between rounded-xl bg-orange-500/10 border border-orange-500/40 px-1.5 py-0.5 shadow-xs">
                                 <button
                                   type="button"
                                   onClick={() => updateCartQty(i.id, -1)}
-                                  className="size-5 rounded-full bg-card text-orange-600 flex items-center justify-center font-bold hover:bg-orange-500 hover:text-white transition-colors"
+                                  className="size-5 rounded-lg bg-card text-orange-600 flex items-center justify-center font-bold hover:bg-orange-500 hover:text-white transition-colors"
                                 >
                                   <Minus className="size-3" />
                                 </button>
-                                <span className="font-black text-xs text-orange-600 dark:text-orange-400 w-4 text-center">
+                                <span className="font-black text-xs text-orange-600 dark:text-orange-400 text-center">
                                   {inCartQty}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => updateCartQty(i.id, 1)}
-                                  className="size-5 rounded-full bg-card text-orange-600 flex items-center justify-center font-bold hover:bg-orange-500 hover:text-white transition-colors"
+                                  className="size-5 rounded-lg bg-card text-orange-600 flex items-center justify-center font-bold hover:bg-orange-500 hover:text-white transition-colors"
                                 >
                                   <Plus className="size-3" />
                                 </button>
@@ -1242,8 +1257,8 @@ export function MenuView({
                                 variant="outline"
                                 onClick={() => addToCart(i)}
                                 className={cn(
-                                  "font-bold rounded-xl border-orange-500/40 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 gap-1",
-                                  compact ? "h-6 px-2.5 text-[11px] rounded-lg" : "h-7 px-3 text-xs"
+                                  "w-full font-bold rounded-xl border-orange-500/40 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 gap-1",
+                                  compact ? "h-6 px-2 text-[11px] rounded-lg" : "h-7 px-2.5 text-xs"
                                 )}
                               >
                                 <Plus className="size-3" /> Add

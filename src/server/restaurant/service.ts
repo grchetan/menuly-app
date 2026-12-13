@@ -1514,6 +1514,7 @@ export async function getAllRestaurantsForAdmin() {
           fullName: true,
           email: true,
           phone: true,
+          isDemo: true,
         },
       },
       _count: {
@@ -1558,6 +1559,7 @@ export async function getAllRestaurantsForAdmin() {
     ordersCount: r._count.orders,
     plan: r.planSlug as "starter" | "pro" | "enterprise",
     status: (r.isActive ? "active" : "suspended") as "active" | "setup" | "suspended",
+    isDemo: Boolean(r.isDemo || r.owner?.isDemo),
     qrScans: r._count.qrScans,
     joinedDate: r.createdAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
     createdAtIso: r.createdAt.toISOString(),

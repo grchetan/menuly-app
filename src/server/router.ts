@@ -20,7 +20,8 @@ import {
   exchangeGoogleAuthCode,
   handleGoogleAuth,
 } from "./auth/google";
-import { verifyAccessToken } from "./auth/security";
+import { verifyAccessToken, hashPassword } from "./auth/security";
+import { slugify } from "../lib/config";
 import { checkRateLimit, AuthRateLimits } from "./auth/rate-limiter";
 import { userStore, pendingRegistrationStore } from "./auth/store";
 import { checkDatabaseConnection, prisma } from "./db";
@@ -1936,6 +1937,7 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
             isVerified: true,
             emailVerified: true,
             phoneVerified: true,
+            isDemo: true,
             isBanned: true,
             banReason: true,
             loginCount: true,
@@ -1950,6 +1952,7 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
                 name: true,
                 slug: true,
                 isActive: true,
+                isDemo: true,
                 planSlug: true,
                 directionsUrl: true,
                 _count: {
@@ -1980,6 +1983,7 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
               isVerified: emailVerified,
               emailVerified,
               phoneVerified,
+              isDemo: Boolean(u.isDemo || rest?.isDemo),
               isBanned: u.isBanned ?? false,
               banReason: u.banReason ?? null,
               loginCount: u.loginCount ?? 0,
@@ -2439,6 +2443,112 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
           success: true,
           restaurants: rests,
         });
+      }
+
+      // POST /api/admin/demo-restaurant (Create showcase demo owner + restaurant with NO email/OTP required)
+      if (pathname === "/api/admin/demo-restaurant" && request.method === "POST") {
+        const body = sanitizeObject(await request.json().catch(() => ({})));
+        const cleanRestName = String(body.restaurantName || "").trim();
+        const cleanOwnerName = String(body.ownerName || "").trim();
+        const cleanCity = String(body.city || "India").trim();
+        const cleanDescription = String(body.description || "").trim();
+        const isPureVeg = body.isPureVeg !== false;
+        const presetId = ["dhaba", "cafe", "south_indian", "street_food"].includes(body.presetId)
+          ? body.presetId
+          : "dhaba";
+
+        if (cleanRestName.length < 2) {
+          return json({ error: "Restaurant name must be at least 2 characters." }, 400);
+        }
+        if (cleanOwnerName.length < 2) {
+          return json({ error: "Owner name must be at least 2 characters." }, 400);
+        }
+
+        const baseSlug = slugify(cleanRestName) || "pure-veg-kitchen";
+        let finalSlug = baseSlug;
+        const existingSlug = await prisma.restaurant.findUnique({ where: { slug: finalSlug }, select: { id: true } });
+        if (existingSlug) {
+          finalSlug = `${baseSlug}-${Math.random().toString(36).slice(2, 6)}`;
+        }
+
+        const rawEmail = String(body.email || "").trim().toLowerCase();
+        const demoEmail =
+          rawEmail && rawEmail.includes("@")
+            ? rawEmail
+            : `demo.${finalSlug}@menuly-showcase.in`;
+
+        const existingUser = await prisma.user.findUnique({ where: { email: demoEmail }, select: { id: true } });
+        if (existingUser) {
+          return json({ error: `Email ${demoEmail} is already in use. Leave email blank to auto-generate one.` }, 409);
+        }
+
+        const rawPhone = String(body.phone || "").trim();
+        let cleanPhone: string | null = null;
+        let cleanWa: string | null = null;
+        if (rawPhone) {
+          const digits = rawPhone.replace(/\D/g, "").slice(-10);
+          if (digits.length === 10) {
+            cleanPhone = `+91${digits}`;
+            cleanWa = digits;
+          }
+        }
+
+        const passwordHash = await hashPassword(`DemoShowcase-${Date.now()}-${Math.random()}`);
+        const createdUser = await prisma.user.create({
+          data: {
+            email: demoEmail,
+            passwordHash,
+            fullName: cleanOwnerName,
+            restaurantName: cleanRestName,
+            phone: cleanPhone,
+            role: "RESTAURANT_OWNER",
+            isVerified: true,
+            emailVerified: true,
+            phoneVerified: true,
+            isDemo: true,
+          },
+        });
+
+        const defaultDesc = isPureVeg
+          ? `${cleanRestName} — Freshly prepared 100% pure vegetarian dishes, traditional recipes, and warm hospitality.`
+          : `${cleanRestName} — Freshly prepared kitchen favorites, chef specials, and quick contactless ordering.`;
+
+        const coverPool = [
+          "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80",
+          "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=1200&q=80",
+          "https://images.unsplash.com/photo-1585937421612-70a008356fbe?auto=format&fit=crop&w=1200&q=80",
+        ];
+        const chosenCover =
+          coverPool[Math.floor(Math.random() * coverPool.length)] ??
+          "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=80";
+
+        const createdRest = await prisma.restaurant.create({
+          data: {
+            ownerId: createdUser.id,
+            name: cleanRestName,
+            slug: finalSlug,
+            phone: cleanPhone,
+            whatsapp: cleanWa,
+            address: cleanCity || "India",
+            description: cleanDescription || defaultDesc,
+            coverUrl: chosenCover,
+            isActive: true,
+            isPureVeg,
+            isDemo: true,
+          },
+        });
+
+        await applyPresetToRestaurant(createdUser.id, presetId, "replace");
+        invalidatePublicMenuCache(finalSlug);
+        invalidateUserRestaurantCache(createdUser.id);
+        invalidateSitemapCache();
+
+        return json({
+          success: true,
+          message: `Demo restaurant "${cleanRestName}" added without OTP!`,
+          user: createdUser,
+          restaurant: createdRest,
+        }, 201);
       }
 
       // GET /api/admin/tickets

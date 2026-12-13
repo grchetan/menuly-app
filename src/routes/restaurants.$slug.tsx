@@ -33,7 +33,46 @@ import { APP_NAME } from "@/lib/config";
 import { getOptimizedBannerUrl, getDefaultBanner } from "@/lib/banner-presets";
 import { getPublicStorefront } from "@/lib/menu.functions";
 
+function RestaurantStorefrontPending() {
+  return (
+    <SitePage>
+      <div className="min-h-screen bg-background pb-20">
+        <div className="h-64 sm:h-80 w-full bg-muted/60 animate-pulse border-b border-border/60" />
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 -mt-10 space-y-6">
+          <div className="h-28 rounded-3xl border border-border/80 bg-card p-6 shadow-soft flex items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="size-16 rounded-2xl bg-muted animate-pulse shrink-0" />
+              <div className="space-y-2">
+                <div className="h-5 w-48 sm:w-64 rounded-full bg-muted animate-pulse" />
+                <div className="h-3.5 w-36 rounded-full bg-muted/70 animate-pulse" />
+              </div>
+            </div>
+            <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-primary">
+              <div className="size-4 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+              <span>Loading Storefront...</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-2">
+            <div className="lg:col-span-8 space-y-4">
+              <div className="h-10 w-64 rounded-xl bg-muted/60 animate-pulse" />
+              {[1, 2, 3].map((idx) => (
+                <div key={idx} className="h-28 rounded-2xl border border-border/60 bg-card p-4 animate-pulse" />
+              ))}
+            </div>
+            <div className="lg:col-span-4">
+              <div className="h-72 rounded-3xl border border-border/60 bg-card p-6 animate-pulse" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </SitePage>
+  );
+}
+
 export const Route = createFileRoute("/restaurants/$slug")({
+  pendingMs: 0,
+  pendingComponent: RestaurantStorefrontPending,
   loader: ({ params }) => getPublicStorefront({ data: params.slug }),
   head: ({ loaderData, params }) => {
     const slug = params?.slug ?? "";
@@ -577,7 +616,7 @@ function RestaurantStorefrontPage() {
           {/* ------------------------------------------------------------- */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 mt-10">
             {/* Left 8 Columns: Menu Categories & Dishes Showcase */}
-            <div className="lg:col-span-8 space-y-6">
+            <div className="lg:col-span-8 min-w-0 space-y-6">
               {/* Section Header */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-border/70">
                 <div>
@@ -601,13 +640,13 @@ function RestaurantStorefrontPage() {
                 </a>
               </div>
 
-              {/* Category Filter Chips */}
+              {/* Category Filter Chips (Responsive Wrapping - Zero Horizontal Overflow) */}
               {restaurant.categories.length > 1 && (
-                <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+                <div className="flex flex-wrap items-center gap-2 pb-1">
                   <button
                     type="button"
                     onClick={() => setActiveCategoryId("all")}
-                    className={`h-9 px-4 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                    className={`h-8 sm:h-9 px-3 sm:px-4 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                       activeCategoryId === "all"
                         ? "bg-primary text-primary-foreground shadow-xs"
                         : "bg-card border border-border/80 text-muted-foreground hover:text-foreground"
@@ -621,7 +660,7 @@ function RestaurantStorefrontPage() {
                       key={cat.id}
                       type="button"
                       onClick={() => setActiveCategoryId(cat.id)}
-                      className={`h-9 px-4 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                      className={`h-8 sm:h-9 px-3 sm:px-4 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                         activeCategoryId === cat.id
                           ? "bg-primary text-primary-foreground shadow-xs"
                           : "bg-card border border-border/80 text-muted-foreground hover:text-foreground"

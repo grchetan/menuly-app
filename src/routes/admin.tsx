@@ -155,6 +155,7 @@ export type AdminRestaurant = {
   ordersCount?: number;
   plan?: "starter" | "pro" | "enterprise";
   status: "active" | "setup" | "suspended";
+  isDemo?: boolean;
   qrScans: number;
   joinedDate: string;
   createdAtIso?: string;
@@ -167,6 +168,7 @@ export type AdminUser = {
   phone: string;
   emailVerified: boolean;
   phoneVerified: boolean;
+  isDemo?: boolean;
   restaurantName: string;
   restaurantSlug: string;
   dishCount: number;
@@ -191,6 +193,7 @@ function mapAdminUserRecord(u: any): AdminUser {
     phone: u.phone || "",
     emailVerified: Boolean(u.emailVerified ?? u.isVerified ?? true),
     phoneVerified: Boolean(u.phoneVerified && u.phone),
+    isDemo: Boolean(u.isDemo || u.restaurant?.isDemo),
     restaurantName:
       u.role === "SUPER_ADMIN"
         ? "Platform Administration"
@@ -476,6 +479,17 @@ function AdminPage() {
   const [editingPhoneUser, setEditingPhoneUser] = useState<{ id: string; name: string; email: string; phone: string } | null>(null);
   const [newAdminPhone, setNewAdminPhone] = useState("");
   const [savingAdminPhone, setSavingAdminPhone] = useState(false);
+
+  // Admin Demo Restaurant Showcase Creator (Zero Email/OTP Required)
+  const [showDemoModal, setShowDemoModal] = useState(false);
+  const [demoRestName, setDemoRestName] = useState("");
+  const [demoOwnerName, setDemoOwnerName] = useState("");
+  const [demoCity, setDemoCity] = useState("Indore, Madhya Pradesh");
+  const [demoPhone, setDemoPhone] = useState("");
+  const [demoEmail, setDemoEmail] = useState("");
+  const [demoIsPureVeg, setDemoIsPureVeg] = useState(true);
+  const [demoPresetId, setDemoPresetId] = useState<"dhaba" | "cafe" | "south_indian" | "street_food">("dhaba");
+  const [creatingDemo, setCreatingDemo] = useState(false);
   const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_SETTINGS);
   const [savingSettings, setSavingSettings] = useState(false);
 
@@ -561,7 +575,7 @@ function AdminPage() {
   const [feedbackRatingFilter, setFeedbackRatingFilter] = useState<"all" | "5" | "4" | "3" | "1-2">("all");
   const [feedbackTopicFilter, setFeedbackTopicFilter] = useState<string>("all");
   const [userRoleFilter, setUserRoleFilter] = useState<
-    "all" | "owner" | "super_admin" | "empty_menu" | "no_phone" | "pending" | "login_logs"
+    "all" | "owner" | "demo" | "empty_menu" | "no_phone" | "super_admin" | "pending" | "login_logs"
   >("all");
   const [pendingSignups, setPendingSignups] = useState<PendingSignup[]>([]);
   const [loginLogs, setLoginLogs] = useState<AdminLoginLog[]>([]);
@@ -1439,6 +1453,59 @@ function AdminPage() {
       toast.error(err.message || "Failed to purge record");
     } finally {
       setPurgingTrashId(null);
+    }
+  };
+
+  const handleCreateDemoRestaurant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!demoRestName.trim() || !demoOwnerName.trim()) {
+      toast.error("Please enter both Restaurant Name and Owner Name.");
+      return;
+    }
+    setCreatingDemo(true);
+    try {
+      const token = localStorage.getItem("menuly_token");
+      const res = await fetch("/api/admin/demo-restaurant", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          restaurantName: demoRestName.trim(),
+          ownerName: demoOwnerName.trim(),
+          city: demoCity.trim() || "India",
+          phone: demoPhone.trim() || undefined,
+          email: demoEmail.trim() || undefined,
+          isPureVeg: demoIsPureVeg,
+          presetId: demoPresetId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Failed to add demo restaurant");
+      }
+      toast.success(data.message || "Demo restaurant added live!");
+      setShowDemoModal(false);
+      setDemoRestName("");
+      setDemoOwnerName("");
+      setDemoPhone("");
+      setDemoEmail("");
+
+      // Refresh Users & Restaurants lists immediately
+      Promise.all([
+        fetch("/api/admin/users", { cache: "no-store", headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json()),
+        fetch("/api/admin/restaurants", { cache: "no-store", headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json()),
+      ])
+        .then(([uData, rData]) => {
+          if (uData?.success && Array.isArray(uData.users)) setUsers(uData.users.map(mapAdminUserRecord));
+          if (rData?.success && Array.isArray(rData.restaurants)) setRestaurants(rData.restaurants);
+        })
+        .catch(() => {});
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to create demo restaurant");
+    } finally {
+      setCreatingDemo(false);
     }
   };
 
@@ -3479,14 +3546,24 @@ function AdminPage() {
                     Live restaurant names, linked owners, menu items &amp; scan counts
                   </p>
                 </div>
-                <div className="relative w-full sm:w-80">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                  <Input
-                    className="pl-9 bg-card"
-                    placeholder="Search restaurant, owner, city, phone..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                  />
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="relative w-full sm:w-72">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                    <Input
+                      className="pl-9 bg-card"
+                      placeholder="Search restaurant, owner, city, phone..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setShowDemoModal(true)}
+                    className="h-9 rounded-xl font-bold text-xs gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <Plus className="size-3.5" /> Add Demo (No OTP)
+                  </Button>
                 </div>
               </div>
 
@@ -3509,9 +3586,16 @@ function AdminPage() {
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 space-y-1">
-                            <p className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
-                              <Store className="size-3 shrink-0" /> Restaurant
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
+                                <Store className="size-3 shrink-0" /> Restaurant
+                              </p>
+                              {res.isDemo && (
+                                <span className="rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25 px-2 py-0.5 text-[10px] font-bold">
+                                  Demo • Added by Admin
+                                </span>
+                              )}
+                            </div>
                             <h3 className="font-bold text-base text-foreground truncate">{res.name}</h3>
                             <a
                               href={`/menu/${res.slug}`}
@@ -3586,6 +3670,11 @@ function AdminPage() {
                               <div className="font-bold text-foreground flex items-center gap-1.5 truncate">
                                 <Store className="size-3.5 text-primary shrink-0" />
                                 <span className="truncate" title={res.name}>{res.name}</span>
+                                {res.isDemo && (
+                                  <span className="shrink-0 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25 px-2 py-0.5 text-[10px] font-bold">
+                                    Demo • Admin
+                                  </span>
+                                )}
                               </div>
                               <div className="text-xs font-semibold text-muted-foreground mt-0.5 flex items-center gap-1 truncate">
                                 <User className="size-3 text-muted-foreground shrink-0" />
@@ -3934,6 +4023,7 @@ function AdminPage() {
           const normalizedUserQ = userSearchQuery.trim().toLowerCase();
           const visibleUsers = users.filter((u) => {
             if (userRoleFilter === "owner" && u.role !== "owner") return false;
+            if (userRoleFilter === "demo" && !u.isDemo) return false;
             if (userRoleFilter === "super_admin" && u.role !== "super_admin") return false;
             if (userRoleFilter === "empty_menu" && !(u.role === "owner" && u.dishCount === 0)) return false;
             if (userRoleFilter === "no_phone" && (u.phoneVerified && Boolean(u.phone))) return false;
@@ -3960,22 +4050,32 @@ function AdminPage() {
                     </p>
                   </div>
 
-                  {userRoleFilter !== "login_logs" && userRoleFilter !== "pending" && (
-                    <div className="relative w-full sm:w-72">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                      <Input
-                        className="pl-9 bg-card"
-                        placeholder="Search owner, restaurant, email..."
-                        value={userSearchQuery}
-                        onChange={(e) => setUserSearchQuery(e.target.value)}
-                      />
-                    </div>
-                  )}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    {userRoleFilter !== "login_logs" && userRoleFilter !== "pending" && (
+                      <div className="relative w-full sm:w-72">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                        <Input
+                          className="pl-9 bg-card"
+                          placeholder="Search owner, restaurant, email..."
+                          value={userSearchQuery}
+                          onChange={(e) => setUserSearchQuery(e.target.value)}
+                        />
+                      </div>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setShowDemoModal(true)}
+                      className="h-9 rounded-xl font-bold text-xs gap-1.5 shrink-0 cursor-pointer"
+                    >
+                      <Plus className="size-3.5" /> Add Demo (No OTP)
+                    </Button>
+                  </div>
                 </div>
 
                 {/* Role & Engagement Filters */}
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  {(["all", "owner", "empty_menu", "no_phone", "super_admin", "pending", "login_logs"] as const).map((r) => (
+                  {(["all", "owner", "demo", "empty_menu", "no_phone", "super_admin", "pending", "login_logs"] as const).map((r) => (
                     <button
                       key={r}
                       onClick={() => setUserRoleFilter(r)}
@@ -3990,6 +4090,8 @@ function AdminPage() {
                         `All Users (${users.length})`
                       ) : r === "owner" ? (
                         `Owners (${users.filter((u) => u.role === "owner").length})`
+                      ) : r === "demo" ? (
+                        `Demo • Admin (${users.filter((u) => u.isDemo).length})`
                       ) : r === "empty_menu" ? (
                         <span className="flex items-center gap-1.5">
                           <span className="size-1.5 rounded-full bg-rose-500" />
@@ -4365,6 +4467,11 @@ function AdminPage() {
                                   {u.role === "super_admin" ? "Admin" : "Owner"}
                                 </span>
                               )}
+                              {u.isDemo && (
+                                <span className="rounded-full px-2.5 py-0.5 text-[10px] font-bold bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25">
+                                  Demo • Admin Added
+                                </span>
+                              )}
                               {u.isBanned ? (
                                 <span className="text-[11px] font-bold text-amber-600">Suspended</span>
                               ) : (
@@ -4617,6 +4724,11 @@ function AdminPage() {
                                         {u.role === "super_admin" ? "Admin" : "Owner"}
                                       </span>
                                     )}
+                                    {u.isDemo && (
+                                      <span className="rounded-full px-2 py-0.5 text-[10px] font-bold bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25">
+                                        Demo • Admin
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="flex flex-wrap items-center gap-1">
                                     <span
@@ -4640,7 +4752,12 @@ function AdminPage() {
                                       Mobile: {u.phoneVerified && u.phone ? "Verified" : "Pending"}
                                     </span>
                                   </div>
-                                  {u.isBanned ? (
+                                  {u.isDemo && (
+                                <span className="rounded-full px-2.5 py-0.5 text-[10px] font-bold bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25">
+                                  Demo • Admin Added
+                                </span>
+                              )}
+                              {u.isBanned ? (
                                     <span
                                       className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25"
                                       title={u.banReason || "Account Suspended by Administration"}
@@ -7684,6 +7801,116 @@ function AdminPage() {
                 </Button>
               </div>
             </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Admin Demo Restaurant Creator Modal (No Email / No OTP Required) */}
+        <Dialog open={showDemoModal} onOpenChange={setShowDemoModal}>
+          <DialogContent className="sm:max-w-md p-6 rounded-3xl border-border bg-card space-y-4">
+            <DialogHeader>
+              <DialogTitle className="font-sans font-bold text-lg text-foreground flex items-center gap-2">
+                <Store className="size-5 text-primary" /> Add Demo Restaurant (No OTP)
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                Looks like a real restaurant on Home &amp; Community pages, while tagged as{" "}
+                <strong>Demo • Added by Admin</strong> inside this console. No email or OTP needed.
+              </DialogDescription>
+            </DialogHeader>
+
+            <form onSubmit={handleCreateDemoRestaurant} className="space-y-3.5">
+              <div className="space-y-1">
+                <Label className="text-xs font-bold">Restaurant / Cafe Name *</Label>
+                <Input
+                  required
+                  placeholder="e.g. Tulsi Pure Veg Dhaba"
+                  value={demoRestName}
+                  onChange={(e) => setDemoRestName(e.target.value)}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-bold">Owner Display Name *</Label>
+                <Input
+                  required
+                  placeholder="e.g. Rajeshwar Patel"
+                  value={demoOwnerName}
+                  onChange={(e) => setDemoOwnerName(e.target.value)}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-bold">City / Location</Label>
+                  <Input
+                    placeholder="e.g. Indore, MP"
+                    value={demoCity}
+                    onChange={(e) => setDemoCity(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-bold">Starter Veg Menu</Label>
+                  <select
+                    value={demoPresetId}
+                    onChange={(e) => setDemoPresetId(e.target.value as any)}
+                    className="w-full h-10 border border-input bg-background px-3 text-xs font-semibold"
+                  >
+                    <option value="dhaba">North Indian Dhaba (Veg)</option>
+                    <option value="south_indian">South Indian Tiffin (Veg)</option>
+                    <option value="street_food">Chaat &amp; Street Food (Veg)</option>
+                    <option value="cafe">Cafe &amp; Fast Food (Veg)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-bold">Phone (Optional)</Label>
+                  <Input
+                    placeholder="10-digit mobile"
+                    value={demoPhone}
+                    onChange={(e) => setDemoPhone(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-bold">Email (Optional)</Label>
+                  <Input
+                    placeholder="Auto-generated if blank"
+                    value={demoEmail}
+                    onChange={(e) => setDemoEmail(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer select-none pt-1">
+                <input
+                  type="checkbox"
+                  checked={demoIsPureVeg}
+                  onChange={(e) => setDemoIsPureVeg(e.target.checked)}
+                  className="size-4 accent-emerald-600"
+                />
+                <span>100% Pure Vegetarian Restaurant</span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-border/60">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowDemoModal(false)}
+                  className="rounded-xl text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={creatingDemo}
+                  className="rounded-xl text-xs font-bold px-4 cursor-pointer"
+                >
+                  {creatingDemo ? "Adding..." : "Create Live Demo Restaurant"}
+                </Button>
+              </div>
+            </form>
           </DialogContent>
         </Dialog>
         </>

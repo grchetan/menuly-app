@@ -19,6 +19,7 @@ import {
   Flame,
   Calendar,
   Share2,
+  Loader2,
 } from "lucide-react";
 import { SitePage, usePlatformSettings } from "@/components/SiteLayout";
 import { Button } from "@/components/ui/button";
@@ -113,6 +114,7 @@ function RestaurantCommunityPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCity, setSelectedCity] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"popular" | "views" | "visits" | "newest" | "name">("popular");
+  const [openingSlug, setOpeningSlug] = useState<string | null>(null);
 
   // Fetch community restaurants from backend
   const { data, isLoading, isError, refetch } = useQuery<CommunityResponse>({
@@ -384,7 +386,10 @@ function RestaurantCommunityPage() {
                 return (
                   <article
                     key={restaurant.id}
-                    onClick={() => navigate({ to: `/restaurants/${restaurant.slug}` as any })}
+                    onClick={() => {
+                      setOpeningSlug(restaurant.slug);
+                      navigate({ to: `/restaurants/${restaurant.slug}` as any });
+                    }}
                     className="group relative flex flex-col justify-between rounded-3xl border border-border/70 bg-card overflow-hidden shadow-xs hover:shadow-soft hover:border-primary/40 hover:-translate-y-1 transition-all duration-300 cursor-pointer"
                   >
                     {/* Top Media Banner (High-Res Dynamic & Curated Fallback Banner) */}
@@ -537,11 +542,23 @@ function RestaurantCommunityPage() {
                         {/* View Storefront Profile */}
                         <Link
                           to={`/restaurants/${restaurant.slug}` as any}
-                          onClick={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpeningSlug(restaurant.slug);
+                          }}
                           className="flex-1 inline-flex items-center justify-center gap-1.5 h-10 rounded-xl bg-card hover:bg-muted text-foreground border border-border/80 text-xs font-bold transition-colors cursor-pointer"
                         >
-                          <span>Storefront</span>
-                          <ArrowRight className="size-3 text-muted-foreground" />
+                          {openingSlug === restaurant.slug ? (
+                            <>
+                              <Loader2 className="size-3.5 animate-spin text-primary" />
+                              <span>Opening...</span>
+                            </>
+                          ) : (
+                            <>
+                              <span>Storefront</span>
+                              <ArrowRight className="size-3 text-muted-foreground" />
+                            </>
+                          )}
                         </Link>
                       </div>
                     </div>

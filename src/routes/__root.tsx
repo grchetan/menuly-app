@@ -379,6 +379,23 @@ function RootInner() {
   return <Outlet />;
 }
 
+function GlobalNavigationProgress() {
+  const isNavigating = useRouterState({
+    select: (s) => s.status === "pending" || s.isLoading,
+  });
+
+  if (!isNavigating) return null;
+
+  return (
+    <div
+      aria-label="Loading page"
+      className="fixed top-0 left-0 right-0 z-[100] h-1 bg-primary/15 overflow-hidden pointer-events-none"
+    >
+      <div className="h-full bg-gradient-to-r from-primary via-emerald-500 to-orange-500 animate-auth-progress" />
+    </div>
+  );
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
@@ -400,6 +417,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <GlobalNavigationProgress />
       <AutoUpdateDetector />
       <NetworkStatusIndicator />
       <VisitorTracker />

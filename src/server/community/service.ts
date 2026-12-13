@@ -64,10 +64,11 @@ export async function getCommunityRestaurants(params: {
   const cleanSearch = search ? search.trim().toLowerCase() : "";
   const cleanCity = city ? city.trim().toLowerCase() : "";
 
-  // Base where clause: Active, non-deleted, with a verified non-banned owner
+  // Base where clause: Active, non-deleted, non-test, with a verified non-banned owner
   const whereClause: any = {
     deletedAt: null,
     isActive: true,
+    NOT: { slug: { startsWith: "vitest-" } },
     owner: {
       isVerified: true,
       deletedAt: null,
