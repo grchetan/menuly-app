@@ -186,7 +186,7 @@ export async function sendWhatsAppMessage(phone: string, text: string): Promise<
     body: { phone: formattedPhone, text: cleanText },
     logLabel: "MENULY WHATSAPP MESSAGE",
     sandboxSummary: `Message:     ${cleanText.slice(0, 120)}...`,
-    timeoutMs: 6000,
+    timeoutMs: 20000,
   });
 }
 

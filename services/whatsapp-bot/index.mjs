@@ -107,15 +107,18 @@ async function startWhatsAppBot() {
 
   const logger = pino({ level: "silent" });
 
-  sock = makeWASocket({
-    version,
+  const sockConfig = {
     logger,
-    printQRInTerminal: false,
     auth: state,
     browser: ["Menuly Official", "Chrome", "1.0.0"],
     syncFullHistory: false,
     generateHighQualityLinkPreview: false,
-  });
+  };
+  if (Array.isArray(version)) {
+    sockConfig.version = version;
+  }
+
+  sock = makeWASocket(sockConfig);
 
   sock.ev.on("creds.update", async () => {
     await saveCreds();
@@ -146,16 +149,22 @@ async function startWhatsAppBot() {
       isConnected = false;
       botPhoneNumber = null;
       const statusCode = lastDisconnect?.error?.output?.statusCode;
+      const shouldResetAuth =
+        statusCode === DisconnectReason.loggedOut ||
+        statusCode === DisconnectReason.badSession;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
       console.log(`[WhatsApp] Connection closed. Reason: ${statusCode}. Reconnecting: ${shouldReconnect}`);
 
-      if (shouldReconnect) {
-        setTimeout(startWhatsAppBot, 3000);
-      } else {
-        console.log("[WhatsApp] Logged out. Resetting session folder...");
+      if (shouldResetAuth) {
+        console.log("[WhatsApp] Logged out or bad session. Resetting session folder for clean QR pairing...");
         fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+        if (pool) {
+          pool.query("DELETE FROM platform_settings WHERE key = 'whatsapp_session'").catch(() => {});
+        }
         setTimeout(startWhatsAppBot, 2000);
+      } else if (shouldReconnect) {
+        setTimeout(startWhatsAppBot, 3000);
       }
     } else if (connection === "open") {
       isConnected = true;
@@ -307,6 +316,46 @@ function formatWhatsAppRecipient(phone) {
   };
 }
 
+/**
+ * Resolves the canonical WhatsApp JID via onWhatsApp() before dispatching so Baileys v7/LID
+ * routes reliably and rejects genuinely inactive numbers cleanly.
+ */
+async function sendWhatsAppTextVerified(target, text) {
+  const fallbackJid = target.jid;
+  let resolvedJid = fallbackJid;
+
+  try {
+    if (typeof sock?.onWhatsApp === "function") {
+      const checks = await sock.onWhatsApp(target.cleanNumber);
+      const first = Array.isArray(checks) ? checks[0] : null;
+      if (first && first.exists === false) {
+        const inactiveErr = new Error("This mobile number is not registered on WhatsApp.");
+        inactiveErr.isInactiveNumber = true;
+        throw inactiveErr;
+      }
+      if (first?.jid) {
+        resolvedJid = first.jid;
+      }
+    }
+  } catch (lookupErr) {
+    if (lookupErr?.isInactiveNumber) {
+      throw lookupErr;
+    }
+    console.warn(`[WhatsApp Lookup Notice] Falling back to ${fallbackJid}:`, lookupErr?.message || String(lookupErr));
+  }
+
+  try {
+    return await sock.sendMessage(resolvedJid, { text });
+  } catch (sendErr) {
+    // If canonical JID differed from @s.whatsapp.net JID and failed, try fallback once
+    if (resolvedJid !== fallbackJid) {
+      console.warn(`[WhatsApp Send Retry] Retrying with fallback JID ${fallbackJid} after:`, sendErr?.message || sendErr);
+      return await sock.sendMessage(fallbackJid, { text });
+    }
+    throw sendErr;
+  }
+}
+
 // 3. Send OTP Endpoint (Strict Authentication & Rate Limiting)
 app.post("/send-otp", async (req, res) => {
   if (!authorizeAndCheckGateway(req, res)) return;
@@ -354,7 +403,7 @@ _Sent securely by Menuly Technologies_
 _Visit: https://www.menulyindia.online_`;
 
   try {
-    const result = await sock.sendMessage(jid, { text: messageText });
+    const result = await sendWhatsAppTextVerified(target, messageText);
     totalMessagesSent++;
 
     console.log(`[WhatsApp OTP] Successfully sent code ${otp} to +${cleanNumber}`);
@@ -367,9 +416,10 @@ _Visit: https://www.menulyindia.online_`;
     });
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : String(err);
-    console.error(`[WhatsApp OTP Error] Failed to send to +${cleanNumber}:`, errorMsg);
+    console.error(`[WhatsApp OTP Error] Failed to send to +${cleanNumber}:`, errorMsg, err?.data || err?.output || "");
 
-    return res.status(500).json({
+    const status = err?.isInactiveNumber ? 400 : 500;
+    return res.status(status).json({
       success: false,
       error: errorMsg,
       phone: cleanNumber,
@@ -395,7 +445,7 @@ app.post("/send-message", async (req, res) => {
   const { cleanNumber, jid } = target;
 
   try {
-    const result = await sock.sendMessage(jid, { text: cleanText });
+    const result = await sendWhatsAppTextVerified(target, cleanText);
     totalMessagesSent++;
 
     console.log(`[WhatsApp Message] Sent notification to +${cleanNumber}`);
@@ -408,9 +458,10 @@ app.post("/send-message", async (req, res) => {
     });
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : String(err);
-    console.error(`[WhatsApp Message Error] Failed to send to +${cleanNumber}:`, errorMsg);
+    console.error(`[WhatsApp Message Error] Failed to send to +${cleanNumber}:`, errorMsg, err?.data || err?.output || "");
 
-    return res.status(500).json({
+    const status = err?.isInactiveNumber ? 400 : 500;
+    return res.status(status).json({
       success: false,
       error: errorMsg,
       phone: cleanNumber,
