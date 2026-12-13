@@ -837,7 +837,7 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
       return json(
         { success: true, ...menu },
         200,
-        { "Cache-Control": "public, max-age=15, stale-while-revalidate=60" }
+        { "Cache-Control": "no-cache, max-age=0, must-revalidate" }
       );
     }
 

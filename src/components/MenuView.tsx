@@ -45,7 +45,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { getSmartDishImageUrl } from "@/lib/dish-images";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getOptimizedBannerUrl } from "@/lib/banner-presets";
+import { getDefaultBanner, getOptimizedBannerUrl } from "@/lib/banner-presets";
 import { printReceipt } from "@/lib/receipt-printer";
 
 export function VegMark({ veg = true, className }: { veg?: boolean; className?: string }) {
@@ -756,13 +756,22 @@ export function MenuView({
       <div className={cn("mx-auto max-w-2xl", compact ? "px-2.5 mt-2.5" : "px-4 mt-3")}>
         <div
           className={cn(
-            "relative w-full overflow-hidden shadow-soft border border-border/60 group",
+            "relative w-full overflow-hidden shadow-soft border border-border/60 group bg-gradient-to-br from-stone-900 via-neutral-800 to-stone-900",
             compact ? "h-36 rounded-2xl" : "h-48 sm:h-60 rounded-3xl"
           )}
         >
           <img
             src={heroCoverPhoto}
             alt={r.name}
+            loading="eager"
+            decoding="async"
+            onError={(e) => {
+              const target = e.currentTarget;
+              const fallback = getDefaultBanner(r.slug || r.name);
+              if (target.src !== fallback) {
+                target.src = fallback;
+              }
+            }}
             className="size-full object-cover transition-transform duration-700 group-hover:scale-105"
           />
           {/* Subtle bottom-to-top luxury vignette */}

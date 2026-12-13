@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   User,
@@ -159,7 +159,10 @@ function ProfilePage() {
   const [isCompressingCover, setIsCompressingCover] = useState(false);
   const [galleryPhotos, setGalleryPhotos] = useState<string[]>([]);
   const [isCompressingGallery, setIsCompressingGallery] = useState(false);
+  const [savingBranding, setSavingBranding] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const lastHydratedRestKeyRef = useRef<string | null>(null);
+  const brandingSaveSeqRef = useRef(0);
 
   // Phone WhatsApp OTP Verification States
   const [isPhoneModalOpen, setIsPhoneModalOpen] = useState(false);
@@ -230,24 +233,121 @@ function ProfilePage() {
     }
   }, []);
 
-  // Update when restaurant data loads
+  // Sync local form state when restaurant data loads or updates on the server
   useEffect(() => {
     if (restaurant) {
-      if (restaurant.name) setRestaurantName(restaurant.name);
-      if (restaurant.phone) {
-        setPhone((prev) => prev || restaurant.phone || "");
-        if (!verifiedPhone && restaurant.phone) {
-          setVerifiedPhone(restaurant.phone);
+      const restKey = `${restaurant.id}:${restaurant.updated_at || ""}`;
+      if (lastHydratedRestKeyRef.current !== restKey) {
+        lastHydratedRestKeyRef.current = restKey;
+        if (restaurant.name) setRestaurantName(restaurant.name);
+        if (restaurant.phone) {
+          setPhone((prev) => prev || restaurant.phone || "");
+          if (!verifiedPhone && restaurant.phone) {
+            setVerifiedPhone(restaurant.phone);
+          }
         }
+        setAddress(restaurant.address || "");
+        setDirectionsUrl((restaurant as any).directions_url || "");
+        setDescription(restaurant.description || "");
+        setLogo(restaurant.logo_url ?? null);
+        setCoverImage(restaurant.cover_url ?? null);
+        setGalleryPhotos(Array.isArray(restaurant.galleryPhotos) ? restaurant.galleryPhotos : []);
       }
-      if (restaurant.address) setAddress(restaurant.address);
-      if ((restaurant as any).directions_url) setDirectionsUrl((restaurant as any).directions_url);
-      if (restaurant.description) setDescription(restaurant.description);
-      if (restaurant.logo_url) setLogo(restaurant.logo_url);
-      if (restaurant.cover_url) setCoverImage(restaurant.cover_url);
-      if (Array.isArray(restaurant.galleryPhotos)) setGalleryPhotos(restaurant.galleryPhotos);
     }
   }, [restaurant, verifiedPhone]);
+
+  // Synchronize React Query + localStorage menu caches immediately so /menu/<slug> & Storefront update live
+  const syncClientMenuCaches = (patch: {
+    name?: string;
+    address?: string | null;
+    directions_url?: string | null;
+    description?: string | null;
+    logo_url?: string | null;
+    cover_url?: string | null;
+    galleryPhotos?: string[];
+  }) => {
+    if (typeof window === "undefined") return;
+    const nowIso = new Date().toISOString();
+    try {
+      const cachedMenuRaw = localStorage.getItem("menuly_cached_full_menu");
+      if (cachedMenuRaw) {
+        const cachedMenu = JSON.parse(cachedMenuRaw);
+        if (cachedMenu?.restaurant) {
+          cachedMenu.restaurant = {
+            ...cachedMenu.restaurant,
+            ...patch,
+            updated_at: nowIso,
+          };
+          localStorage.setItem("menuly_cached_full_menu", JSON.stringify(cachedMenu));
+          localStorage.setItem("menuly_cached_full_menu_ts", Date.now().toString());
+        }
+      }
+      const activeSlug = restaurant?.slug;
+      if (activeSlug) {
+        const pubKey = `menuly_cached_menu_${activeSlug}`;
+        const pubRaw = localStorage.getItem(pubKey);
+        if (pubRaw) {
+          const pubMenu = JSON.parse(pubRaw);
+          if (pubMenu?.restaurant) {
+            pubMenu.restaurant = {
+              ...pubMenu.restaurant,
+              ...patch,
+              updated_at: nowIso,
+            };
+            localStorage.setItem(pubKey, JSON.stringify(pubMenu));
+            localStorage.setItem(`menuly_cached_menu_time_${activeSlug}`, Date.now().toString());
+          }
+        }
+      }
+    } catch {}
+
+    qc.setQueryData(myMenuQuery.queryKey, (old: any) => {
+      if (!old?.restaurant) return old;
+      return {
+        ...old,
+        restaurant: {
+          ...old.restaurant,
+          ...patch,
+          updated_at: nowIso,
+        },
+      };
+    });
+  };
+
+  // Auto-save Cover Banner, Logo & Gallery immediately so changes go live without extra clicks
+  const persistBranding = async (
+    patch: { logoUrl?: string | null; coverUrl?: string | null; galleryPhotos?: string[] },
+    successMessage?: string
+  ) => {
+    const seq = ++brandingSaveSeqRef.current;
+    setSavingBranding(true);
+    syncClientMenuCaches({
+      ...(patch.logoUrl !== undefined ? { logo_url: patch.logoUrl } : {}),
+      ...(patch.coverUrl !== undefined ? { cover_url: patch.coverUrl } : {}),
+      ...(patch.galleryPhotos !== undefined ? { galleryPhotos: patch.galleryPhotos } : {}),
+    });
+
+    try {
+      await updateRestaurantHelper(patch);
+      if (seq !== brandingSaveSeqRef.current) return;
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: myMenuQuery.queryKey }),
+        qc.invalidateQueries({ queryKey: ["community-restaurants"] }),
+        qc.invalidateQueries({ queryKey: ["community-restaurant-detail"] }),
+      ]);
+      if (successMessage) {
+        toast.success(successMessage);
+      }
+    } catch (err) {
+      if (seq === brandingSaveSeqRef.current) {
+        toast.error((err as Error).message || "Failed to save media change");
+      }
+    } finally {
+      if (seq === brandingSaveSeqRef.current) {
+        setSavingBranding(false);
+      }
+    }
+  };
 
   // Derived Phone Verification States
   const parsedPhone = parseIndianMobile(phone);
@@ -379,7 +479,7 @@ function ProfilePage() {
     }
   };
 
-  // Handle Logo Upload in Profile
+  // Handle Logo Upload in Profile (auto-saves immediately to DB & Live Menu)
   async function onLogo(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     e.target.value = "";
@@ -389,7 +489,7 @@ function ProfilePage() {
       const res = await uploadImage(f, "logo");
       setLogo(res.url);
       setLogoSummary(res.summary);
-      toast.success(`Restaurant image / logo updated! (${res.summary})`);
+      await persistBranding({ logoUrl: res.url }, `Restaurant logo updated & live on menu! (${res.summary})`);
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -397,7 +497,7 @@ function ProfilePage() {
     }
   }
 
-  // Handle Ambience / Gallery Photo Upload (up to 8 photos)
+  // Handle Ambience / Gallery Photo Upload (up to 8 photos, auto-saves immediately)
   async function onAddGalleryPhoto(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files || []);
     e.target.value = "";
@@ -413,15 +513,19 @@ function ProfilePage() {
       const added: string[] = [];
       for (const file of files.slice(0, remainingSlots)) {
         const res = await compressImage(file, {
-          maxWidth: 1200,
-          maxHeight: 900,
-          quality: 0.8,
+          maxWidth: 960,
+          maxHeight: 720,
+          quality: 0.78,
           mimeType: "image/webp",
         });
         added.push(res.dataUrl);
       }
-      setGalleryPhotos((prev) => [...prev, ...added].slice(0, 8));
-      toast.success(`Added ${added.length} ambience photo${added.length === 1 ? "" : "s"}! Click Save Profile Details to publish.`);
+      const nextPhotos = [...galleryPhotos, ...added].slice(0, 8);
+      setGalleryPhotos(nextPhotos);
+      await persistBranding(
+        { galleryPhotos: nextPhotos },
+        `Added & published ${added.length} ambience photo${added.length === 1 ? "" : "s"} to Storefront!`
+      );
     } catch (err) {
       toast.error((err as Error).message || "Failed to process gallery image");
     } finally {
@@ -451,25 +555,18 @@ function ProfilePage() {
     setSavingProfile(true);
     try {
       const token = typeof window !== "undefined" ? localStorage.getItem("menuly_token") : null;
-      if (token) {
-        // Fast optimistic local menu cache update
-        try {
-          const cachedMenuRaw = localStorage.getItem("menuly_cached_full_menu");
-          if (cachedMenuRaw) {
-            const cachedMenu = JSON.parse(cachedMenuRaw);
-            if (cachedMenu.restaurant) {
-              cachedMenu.restaurant.name = restaurantName;
-              cachedMenu.restaurant.address = address.trim() || null;
-              cachedMenu.restaurant.directions_url = directionsUrl.trim() || null;
-              cachedMenu.restaurant.description = description.trim() || null;
-              cachedMenu.restaurant.logo_url = logo;
-              cachedMenu.restaurant.cover_url = coverImage;
-              cachedMenu.restaurant.galleryPhotos = galleryPhotos;
-              localStorage.setItem("menuly_cached_full_menu", JSON.stringify(cachedMenu));
-            }
-          }
-        } catch {}
+      const cachePatch = {
+        name: restaurantName,
+        address: address.trim() || null,
+        directions_url: directionsUrl.trim() || null,
+        description: description.trim() || null,
+        logo_url: logo,
+        cover_url: coverImage,
+        galleryPhotos,
+      };
+      syncClientMenuCaches(cachePatch);
 
+      if (token) {
         // Single unified parallel profile + restaurant update (cuts latency by 70%)
         const res = await fetch("/api/auth/profile/update", {
           method: "POST",
@@ -498,10 +595,14 @@ function ProfilePage() {
 
         // Update local storage with new token and user
         if (resData.data?.token && typeof window !== "undefined") {
+          const updatedUser = {
+            ...resData.data.user,
+            restaurantName,
+          };
           localStorage.setItem("menuly_token", resData.data.token);
-          localStorage.setItem("menuly_user", JSON.stringify(resData.data.user));
+          localStorage.setItem("menuly_user", JSON.stringify(updatedUser));
           document.cookie = `menuly_token=${encodeURIComponent(resData.data.token)}; path=/; max-age=${7 * 24 * 60 * 60}; SameSite=Lax`;
-          setCurrentUser(resData.data.user);
+          setCurrentUser(updatedUser);
         }
       } else {
         // Demo mode fallback
@@ -517,8 +618,12 @@ function ProfilePage() {
         });
       }
 
-      toast.success("Profile & restaurant details saved successfully!");
-      qc.invalidateQueries({ queryKey: myMenuQuery.queryKey });
+      toast.success("Profile & restaurant details saved and live on menu!");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: myMenuQuery.queryKey }),
+        qc.invalidateQueries({ queryKey: ["community-restaurants"] }),
+        qc.invalidateQueries({ queryKey: ["community-restaurant-detail"] }),
+      ]);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       toast.error(msg);
@@ -981,6 +1086,7 @@ function ProfilePage() {
                             onClick={() => {
                               setLogo(null);
                               setLogoSummary(null);
+                              persistBranding({ logoUrl: null }, "Restaurant logo removed & menu updated.");
                             }}
                             className="text-xs text-destructive hover:underline font-semibold cursor-pointer py-1 px-1.5"
                           >
@@ -999,21 +1105,42 @@ function ProfilePage() {
 
                 {/* Header Banner Cover Image & Discovery Showcase System */}
                 <div className="space-y-2.5 pt-2 border-t border-border/60">
-                  <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                    <Sparkles className="size-3.5 text-amber-500" /> Restaurant Cover Banner
-                  </Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                      <Sparkles className="size-3.5 text-amber-500" /> Restaurant Cover Banner
+                    </Label>
+                    <span className="text-[11px] font-semibold text-muted-foreground">
+                      {savingBranding ? "Saving live..." : "Auto-saves to menu"}
+                    </span>
+                  </div>
 
                   <div className="rounded-2xl border border-border/80 bg-muted/20 p-3 sm:p-4 space-y-3">
                     {/* Live Realistic Preview Card */}
-                    <div className="relative w-full h-32 sm:h-38 rounded-xl overflow-hidden border border-border/80 bg-card shadow-xs select-none group">
+                    <div className="relative w-full h-36 sm:h-42 rounded-xl overflow-hidden border border-border/80 bg-gradient-to-br from-stone-900 via-neutral-800 to-stone-900 shadow-xs select-none group">
                       <img
-                        src={getOptimizedBannerUrl(coverImage, restaurantName || "menuly", 1200)}
+                        key={coverImage || "default-cover"}
+                        src={getOptimizedBannerUrl(coverImage, restaurant?.slug || restaurantName || "menuly", 1200)}
                         alt="Restaurant Banner Preview"
+                        loading="eager"
+                        decoding="async"
+                        onError={(e) => {
+                          const target = e.currentTarget;
+                          const fallback = getDefaultBanner(restaurant?.slug || restaurantName || "menuly");
+                          if (target.src !== fallback) {
+                            target.src = fallback;
+                          }
+                        }}
                         className="size-full object-cover transition-transform duration-500 group-hover:scale-102"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
 
-                      <div className="absolute bottom-2 left-2.5 right-2.5 flex items-end gap-2.5">
+                      <div className="absolute top-2.5 right-2.5">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                          {savingBranding ? "Saving..." : "Live Preview"}
+                        </span>
+                      </div>
+
+                      <div className="absolute bottom-2.5 left-3 right-3 flex items-end gap-2.5">
                         <div className="size-9 rounded-none border-2 border-background bg-card overflow-hidden shadow-xs flex items-center justify-center shrink-0">
                           {logo ? (
                             <img src={logo} alt="Logo" className="size-full object-cover" />
@@ -1024,9 +1151,8 @@ function ProfilePage() {
                           )}
                         </div>
                         <div className="min-w-0 flex-1 text-white">
-                          <p className="text-xs font-bold truncate drop-shadow-sm flex items-center gap-1">
+                          <p className="text-xs font-bold truncate drop-shadow-sm">
                             {restaurantName || "Your Restaurant"}
-                            <CheckCircle2 className="size-3 text-emerald-400 shrink-0 inline" />
                           </p>
                           <p className="text-[10px] text-white/80 truncate drop-shadow-xs">
                             {address || "India"}
@@ -1035,14 +1161,16 @@ function ProfilePage() {
                       </div>
                     </div>
 
-                    {/* Preset Banner Selector (1-Click Instant Choice) */}
+                    {/* Preset Banner Selector (1-Click Instant Auto-Save) */}
                     <div className="space-y-1.5 pt-0.5">
                       <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                         <Palette className="size-3 text-primary" /> Ambience Presets
                       </span>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {RESTAURANT_BANNER_PRESETS.map((preset) => {
-                          const isSelected = coverImage === preset.url;
+                          const baseCurrent = coverImage ? coverImage.split("?")[0] : "";
+                          const basePreset = preset.url.split("?")[0];
+                          const isSelected = Boolean(baseCurrent && baseCurrent === basePreset);
                           return (
                             <button
                               key={preset.id}
@@ -1050,30 +1178,34 @@ function ProfilePage() {
                               onClick={() => {
                                 setCoverImage(preset.url);
                                 setCoverSummary(null);
-                                toast.success(`Selected "${preset.title}" banner!`);
+                                persistBranding(
+                                  { coverUrl: preset.url },
+                                  `"${preset.title}" cover saved & live on menu!`
+                                );
                               }}
                               className={`group/preset relative flex flex-col rounded-xl overflow-hidden border text-left transition-all cursor-pointer ${
                                 isSelected
                                   ? "ring-2 ring-amber-500 border-amber-500 shadow-xs"
-                                  : "border-border/80 hover:border-primary/50 opacity-85 hover:opacity-100"
+                                  : "border-border/80 hover:border-primary/50 opacity-90 hover:opacity-100"
                               }`}
                             >
-                              <div className="relative h-13 w-full overflow-hidden bg-muted">
+                              <div className="relative h-14 sm:h-16 w-full overflow-hidden bg-gradient-to-br from-stone-900 via-neutral-800 to-stone-900">
                                 <img
                                   src={preset.previewUrl}
                                   alt={preset.title}
-                                  loading="lazy"
+                                  loading="eager"
+                                  decoding="async"
                                   className="size-full object-cover transition-transform duration-300 group-hover/preset:scale-105"
                                 />
                                 {isSelected && (
                                   <div className="absolute inset-0 bg-amber-500/25 flex items-center justify-center">
-                                    <div className="size-4 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xs">
-                                      <CheckCircle2 className="size-3" />
+                                    <div className="size-5 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xs">
+                                      <CheckCircle2 className="size-3.5" />
                                     </div>
                                   </div>
                                 )}
                               </div>
-                              <div className="p-1 bg-card">
+                              <div className="p-1.5 bg-card">
                                 <p className="text-[10px] font-semibold text-foreground truncate">
                                   {preset.title}
                                 </p>
@@ -1084,7 +1216,7 @@ function ProfilePage() {
                       </div>
                     </div>
 
-                    {/* Custom Upload & Direct URL Controls */}
+                    {/* Custom Upload & Reset Controls */}
                     <div className="pt-1.5 border-t border-border/60 flex flex-wrap items-center gap-2">
                       <label className="cursor-pointer">
                         <input
@@ -1094,20 +1226,24 @@ function ProfilePage() {
                           disabled={isCompressingCover}
                           onChange={async (e) => {
                             const f = e.target.files?.[0];
+                            e.target.value = "";
                             if (!f) return;
                             setIsCompressingCover(true);
                             try {
                               const res = await compressImage(f, {
-                                maxWidth: 1400,
-                                maxHeight: 700,
-                                quality: 0.82,
+                                maxWidth: 1200,
+                                maxHeight: 650,
+                                quality: 0.8,
                                 mimeType: "image/webp",
                               });
                               setCoverImage(res.dataUrl);
                               setCoverSummary(res.summary);
-                              toast.success(`Banner photo applied! (${res.summary})`);
+                              await persistBranding(
+                                { coverUrl: res.dataUrl },
+                                `Banner photo uploaded & live on menu! (${res.summary})`
+                              );
                             } catch (err: any) {
-                              toast.error(err?.message || "Failed to compress image");
+                              toast.error(err?.message || "Failed to compress cover image");
                             } finally {
                               setIsCompressingCover(false);
                             }
@@ -1115,7 +1251,7 @@ function ProfilePage() {
                         />
                         <span className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-card px-2.5 text-xs font-bold hover:bg-secondary transition-colors shadow-xs cursor-pointer">
                           {isCompressingCover ? <RefreshCw className="size-3 animate-spin text-primary" /> : <Upload className="size-3 text-primary" />}
-                          {isCompressingCover ? "Compressing..." : "Upload Photo"}
+                          {isCompressingCover ? "Uploading..." : "Upload Photo"}
                         </span>
                       </label>
 
@@ -1125,7 +1261,10 @@ function ProfilePage() {
                           onClick={() => {
                             setCoverImage(null);
                             setCoverSummary(null);
-                            toast.info("Reset to default banner.");
+                            persistBranding(
+                              { coverUrl: null },
+                              "Cover reset to default & live on menu."
+                            );
                           }}
                           className="text-xs text-destructive hover:underline font-medium cursor-pointer py-1 px-1.5"
                         >
@@ -1173,9 +1312,11 @@ function ProfilePage() {
                             />
                             <button
                               type="button"
-                              onClick={() =>
-                                setGalleryPhotos((prev) => prev.filter((_, i) => i !== idx))
-                              }
+                              onClick={() => {
+                                const nextPhotos = galleryPhotos.filter((_, i) => i !== idx);
+                                setGalleryPhotos(nextPhotos);
+                                persistBranding({ galleryPhotos: nextPhotos }, "Gallery photo removed from Storefront.");
+                              }}
                               aria-label={`Remove gallery photo ${idx + 1}`}
                               className="absolute top-1 right-1 size-6 bg-black/70 hover:bg-destructive text-white flex items-center justify-center transition-colors cursor-pointer"
                             >

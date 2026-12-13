@@ -398,6 +398,11 @@ function RestaurantCommunityPage() {
                       router.preloadRoute({ to: `/restaurants/${restaurant.slug}` as any }).catch(() => {});
                     }}
                     onClick={() => {
+                      if (typeof window !== "undefined") {
+                        try {
+                          sessionStorage.setItem("menuly_storefront_preview", JSON.stringify(restaurant));
+                        } catch {}
+                      }
                       setOpeningSlug(restaurant.slug);
                       navigate({ to: `/restaurants/${restaurant.slug}` as any });
                     }}
@@ -542,6 +547,11 @@ function RestaurantCommunityPage() {
                           to={`/restaurants/${restaurant.slug}` as any}
                           onClick={(e) => {
                             e.stopPropagation();
+                            if (typeof window !== "undefined") {
+                              try {
+                                sessionStorage.setItem("menuly_storefront_preview", JSON.stringify(restaurant));
+                              } catch {}
+                            }
                             setOpeningSlug(restaurant.slug);
                           }}
                           className="flex-1 inline-flex items-center justify-center gap-1.5 h-10 rounded-xl bg-card hover:bg-muted text-foreground border border-border/80 text-xs font-bold transition-colors cursor-pointer"

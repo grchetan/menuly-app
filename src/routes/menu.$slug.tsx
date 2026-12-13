@@ -159,6 +159,7 @@ function OfflineOrNotFound() {
 }
 
 export const Route = createFileRoute("/menu/$slug")({
+  staleTime: 0,
   validateSearch: (search: Record<string, unknown>): MenuSearch => {
     const raw = search["table"] ?? search["t"] ?? search["tableNumber"] ?? search["table_number"];
     const tableStr = raw !== undefined && raw !== null ? String(raw).trim() : undefined;

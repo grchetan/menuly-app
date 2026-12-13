@@ -1376,8 +1376,13 @@ export async function updateUserProfile(params: {
         invalidatePublicMenuCache(rest.slug);
         invalidateUserRestaurantCache(userId);
       }
-    } catch {
-      // fallback
+    } catch (restErr) {
+      console.error("[updateUserProfile] Failed updating linked restaurant:", restErr);
+      return {
+        success: false,
+        status: 500,
+        error: "Failed to save restaurant branding or details. Please try again with a smaller image.",
+      };
     }
   }
 
