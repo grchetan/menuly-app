@@ -198,6 +198,25 @@ header.fixed {
   animation: auth-fade-slide 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes auth-progress {
+  0% {
+    transform: translateX(-110%);
+    width: 42%;
+  }
+  50% {
+    transform: translateX(65%);
+    width: 55%;
+  }
+  100% {
+    transform: translateX(240%);
+    width: 42%;
+  }
+}
+@utility animate-auth-progress {
+  animation: auth-progress 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, width;
+}
+
 /* =========================================================
    ZERO-MARGIN BROWSER PRINT CONFIGURATION
    Forces browser print engine to zero margins so that Chrome/Edge

@@ -110,7 +110,14 @@ function AuthPage() {
     [navigate]
   );
 
-  const [checkingSession, setCheckingSession] = useState(true);
+  const [checkingSession, setCheckingSession] = useState(() => {
+    if (typeof window === "undefined") return false;
+    if (search.google_token) return true;
+    const hasLocal = Boolean(localStorage.getItem("menuly_token"));
+    const hasCookie = document.cookie.includes("menuly_token=");
+    const hasOnboarding = Boolean(sessionStorage.getItem("menuly_onboarding_token"));
+    return hasLocal || hasCookie || hasOnboarding;
+  });
   const [mode, setMode] = useState<AuthMode>(search.mode === "signup" ? "signup" : "login");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -993,31 +1000,42 @@ function AuthPage() {
   };
 
   // ---------------------------------------------------------------------------
-  // SKELETON LOADER: Displayed while checking if session exists
+  // BRANDED SESSION CHECK LOADER: Shown only during active Google / session verification
   // ---------------------------------------------------------------------------
   if (checkingSession) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-hero px-4 py-12">
-        <div className="w-full max-w-md rounded-3xl border border-border/80 bg-card p-8 sm:p-10 shadow-lift text-center space-y-6">
+      <div className="relative flex min-h-screen items-center justify-center bg-hero px-4 py-12 overflow-hidden">
+        {/* Soft Ambient Lighting */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div className="absolute left-1/3 top-1/3 -translate-x-1/2 -translate-y-1/2 size-80 rounded-full bg-primary/10 blur-3xl" />
+          <div className="absolute right-1/3 bottom-1/3 size-72 rounded-full bg-accent/15 blur-3xl" />
+        </div>
+
+        <div className="relative z-10 w-full max-w-sm rounded-3xl border border-border/80 bg-card/95 backdrop-blur-xl p-8 sm:p-9 shadow-lift text-center space-y-6 animate-auth-swap">
           <div className="flex justify-center">
-            <div className="relative size-16 overflow-hidden rounded-2xl bg-primary/10 p-2 shadow-inner ring-4 ring-primary/20 animate-pulse">
+            <div className="relative flex size-16 items-center justify-center rounded-2xl bg-primary/10 p-2.5 border border-primary/20 shadow-xs">
+              <div className="absolute inset-0 rounded-2xl border border-primary/30 animate-ping opacity-25" />
               <AnimatedQR className="!rounded-xl" />
             </div>
           </div>
-          <div className="space-y-2">
-            <div className="h-5 w-44 mx-auto rounded-full bg-muted animate-pulse" />
-            <div className="h-3.5 w-60 mx-auto rounded-full bg-muted/60 animate-pulse" />
+
+          <div className="space-y-1.5">
+            <h2 className="font-display text-lg font-extrabold text-foreground tracking-tight">
+              {search.google_token ? "Connecting Google Account" : "Restoring Your Session"}
+            </h2>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Checking your account &amp; verification status...
+            </p>
           </div>
-          <div className="h-2 w-full max-w-[200px] mx-auto rounded-full bg-muted overflow-hidden">
-            <div className="h-full w-1/2 bg-primary rounded-full animate-progress" />
+
+          <div className="relative h-1.5 w-full max-w-[220px] mx-auto rounded-full bg-secondary overflow-hidden">
+            <div className="h-full rounded-full bg-gradient-to-r from-primary/80 via-primary to-emerald-500 animate-auth-progress" />
           </div>
-          <p className="text-xs text-muted-foreground font-medium">
-            Verifying your restaurant credentials...
-          </p>
-          <div className="pt-2">
+
+          <div className="pt-1">
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-secondary/60 px-3.5 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
             >
               <ArrowLeft className="size-3.5" /> Back to Home
             </Link>
