@@ -575,7 +575,7 @@ function AdminPage() {
   const [feedbackRatingFilter, setFeedbackRatingFilter] = useState<"all" | "5" | "4" | "3" | "1-2">("all");
   const [feedbackTopicFilter, setFeedbackTopicFilter] = useState<string>("all");
   const [userRoleFilter, setUserRoleFilter] = useState<
-    "all" | "owner" | "demo" | "empty_menu" | "no_phone" | "super_admin" | "pending" | "login_logs"
+    "all" | "owner" | "suspended" | "demo" | "no_phone" | "super_admin" | "pending" | "login_logs"
   >("all");
   const [pendingSignups, setPendingSignups] = useState<PendingSignup[]>([]);
   const [loginLogs, setLoginLogs] = useState<AdminLoginLog[]>([]);
@@ -1308,10 +1308,24 @@ function AdminPage() {
             : u
         )
       );
+
+      // Synchronize Restaurants directory immediately when an owner is suspended or restored
+      if (!isCurrentlyBanned) {
+        setRestaurants((prev) => prev.filter((r) => r.ownerEmail !== user.email));
+      }
+      fetch("/api/admin/restaurants", { cache: "no-store", headers: { Authorization: `Bearer ${token}` } })
+        .then((r) => r.json())
+        .then((d) => {
+          if (d?.success && Array.isArray(d.restaurants)) {
+            setRestaurants(d.restaurants);
+          }
+        })
+        .catch(() => {});
+
       toast.success(
         !isCurrentlyBanned
-          ? `Account for ${user.name} has been suspended.`
-          : `Account for ${user.name} has been restored to active.`
+          ? `Account and restaurant for ${user.name} have been suspended.`
+          : `Account and restaurant for ${user.name} have been restored to active.`
       );
     } catch (err: any) {
       toast.error(err.message || "Failed to update account status");
@@ -2450,7 +2464,7 @@ function AdminPage() {
                     : "bg-muted text-muted-foreground"
                 )}
               >
-                {users.length}
+                {users.filter((u) => !u.isBanned).length}
               </span>
             </button>
 
@@ -3582,17 +3596,27 @@ function AdminPage() {
                     {filteredRestaurants.map((res) => (
                       <div
                         key={res.id}
-                        className="rounded-2xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-3.5"
+                        className={cn(
+                          "rounded-2xl border p-4 sm:p-5 shadow-xs space-y-3.5 transition-colors",
+                          res.isDemo
+                            ? "border-indigo-400/70 bg-indigo-500/[0.06] ring-1 ring-indigo-500/15"
+                            : "border-border/80 bg-card"
+                        )}
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <p className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
-                                <Store className="size-3 shrink-0" /> Restaurant
+                              <p
+                                className={cn(
+                                  "text-[10px] font-bold uppercase tracking-wider flex items-center gap-1",
+                                  res.isDemo ? "text-indigo-700 dark:text-indigo-400" : "text-primary"
+                                )}
+                              >
+                                <Store className="size-3 shrink-0" /> {res.isDemo ? "Showcase Outlet" : "Restaurant"}
                               </p>
                               {res.isDemo && (
-                                <span className="rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25 px-2 py-0.5 text-[10px] font-bold">
-                                  Demo • Added by Admin
+                                <span className="rounded-full bg-indigo-600 text-white px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider">
+                                  Admin Demo
                                 </span>
                               )}
                             </div>
@@ -3665,14 +3689,27 @@ function AdminPage() {
                       </thead>
                       <tbody className="divide-y divide-border/60">
                         {filteredRestaurants.map((res) => (
-                          <tr key={res.id} className="hover:bg-muted/10 transition-colors">
+                          <tr
+                            key={res.id}
+                            className={cn(
+                              "transition-colors",
+                              res.isDemo
+                                ? "bg-indigo-500/[0.06] hover:bg-indigo-500/[0.1] border-l-4 border-l-indigo-500"
+                                : "hover:bg-muted/10"
+                            )}
+                          >
                             <td className="px-4 py-3.5 max-w-[260px]">
                               <div className="font-bold text-foreground flex items-center gap-1.5 truncate">
-                                <Store className="size-3.5 text-primary shrink-0" />
+                                <Store
+                                  className={cn(
+                                    "size-3.5 shrink-0",
+                                    res.isDemo ? "text-indigo-600 dark:text-indigo-400" : "text-primary"
+                                  )}
+                                />
                                 <span className="truncate" title={res.name}>{res.name}</span>
                                 {res.isDemo && (
-                                  <span className="shrink-0 rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25 px-2 py-0.5 text-[10px] font-bold">
-                                    Demo • Admin
+                                  <span className="shrink-0 rounded-full bg-indigo-600 text-white px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider">
+                                    Admin Demo
                                   </span>
                                 )}
                               </div>
@@ -3846,35 +3883,8 @@ function AdminPage() {
           </div>
         )}
 
-        {/* TAB: USERS & RESTAURANT OWNERS */}
+        {/* TAB: USERS & ACCOUNT AUTHORIZATION */}
         {activeTab === "users" && (() => {
-          const openUserDossier = (u: AdminUser) => {
-            const matched = restaurants.find(
-              (r) =>
-                r.ownerEmail.toLowerCase() === u.email.toLowerCase() ||
-                (u.restaurantSlug && r.slug === u.restaurantSlug)
-            );
-            if (matched) {
-              setInspectingRestaurant(matched);
-              return;
-            }
-            setInspectingRestaurant({
-              id: u.id,
-              name: u.restaurantName,
-              slug: u.restaurantSlug || "pending-setup",
-              ownerName: u.name,
-              ownerEmail: u.email,
-              phone: u.phone || "",
-              city: "India",
-              dishCount: u.dishCount,
-              categoryCount: u.categoryCount,
-              plan: u.plan,
-              status: u.status,
-              qrScans: u.qrScans,
-              joinedDate: u.joinedDate,
-            });
-          };
-
           const renderUserActions = (u: AdminUser, mobile = false) => (
             <div
               className={cn(
@@ -3886,46 +3896,27 @@ function AdminPage() {
               {u.phone ? (
                 <a
                   href={`https://wa.me/${u.phone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
-                    u.dishCount === 0
-                      ? `Namaste ${u.name}! Main Menuly Admin team se hu. Aapne account banaya hai par abhi tak menu add nahi kiya — kya aapko menu ya QR banane me koi dikkat aa rhi hai?`
-                      : `Hello ${u.name}, this is Menuly Executive Support:`
+                    `Namaste ${u.name}, this is Menuly Administration regarding your account:`
                   )}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex size-7 items-center justify-center rounded-lg bg-veg/10 text-veg hover:bg-veg hover:text-white transition-colors"
-                  title={u.dishCount === 0 ? "Ask on WhatsApp about empty menu setup" : "Chat on WhatsApp"}
+                  title="Chat on WhatsApp"
                 >
                   <MessageCircle className="size-3.5" />
                 </a>
               ) : (
                 <a
                   href={`mailto:${u.email}?subject=${encodeURIComponent(
-                    u.dishCount === 0
-                      ? "Need help creating your restaurant menu on Menuly?"
-                      : "Menuly Account & WhatsApp Setup Support"
+                    "Menuly Account & WhatsApp Verification"
                   )}&body=${encodeURIComponent(
-                    `Hi ${u.name},\n\nWe noticed your Menuly account doesn't have a WhatsApp number${
-                      u.dishCount === 0 ? " or dishes added yet" : ""
-                    }. Reply to this email or WhatsApp us so we can set up your QR menu in 2 minutes!\n\nRegards,\nMenuly Support Team`
+                    `Hi ${u.name},\n\nPlease complete your mobile verification on Menuly so we can activate full account access.\n\nRegards,\nMenuly Support Team`
                   )}`}
                   className="inline-flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
-                  title="Ask on Email about menu / phone setup"
+                  title="Email about verification"
                 >
                   <Mail className="size-3.5" />
                 </a>
-              )}
-
-              {/* Owner Dossier Modal Button */}
-              {u.role !== "super_admin" && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => openUserDossier(u)}
-                  className="text-xs h-7 px-2 font-bold gap-1 bg-primary/5 hover:bg-primary/10 text-primary border-primary/20 cursor-pointer"
-                  title="View Owner & Restaurant A-Z Details"
-                >
-                  <Eye className="size-3" /> Details
-                </Button>
               )}
 
               {/* Admin Direct Edit / Remove Phone Button */}
@@ -4023,17 +4014,15 @@ function AdminPage() {
           const normalizedUserQ = userSearchQuery.trim().toLowerCase();
           const visibleUsers = users.filter((u) => {
             if (userRoleFilter === "owner" && u.role !== "owner") return false;
+            if (userRoleFilter === "suspended" && !u.isBanned) return false;
             if (userRoleFilter === "demo" && !u.isDemo) return false;
             if (userRoleFilter === "super_admin" && u.role !== "super_admin") return false;
-            if (userRoleFilter === "empty_menu" && !(u.role === "owner" && u.dishCount === 0)) return false;
-            if (userRoleFilter === "no_phone" && (u.phoneVerified && Boolean(u.phone))) return false;
+            if (userRoleFilter === "no_phone" && u.phoneVerified && Boolean(u.phone)) return false;
             if (!normalizedUserQ) return true;
             return (
               u.name.toLowerCase().includes(normalizedUserQ) ||
-              u.restaurantName.toLowerCase().includes(normalizedUserQ) ||
               u.email.toLowerCase().includes(normalizedUserQ) ||
-              u.phone.toLowerCase().includes(normalizedUserQ) ||
-              u.restaurantSlug.toLowerCase().includes(normalizedUserQ)
+              u.phone.toLowerCase().includes(normalizedUserQ)
             );
           });
 
@@ -4043,39 +4032,29 @@ function AdminPage() {
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                   <div>
                     <h2 className="text-lg sm:text-xl font-bold font-display text-foreground">
-                      Platform Users &amp; Owners
+                      Users &amp; Owner Authorization
                     </h2>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Showing live Owner names, Restaurant names, phone status &amp; admin privileges
+                      Email &amp; mobile verification, login audit, role privileges &amp; account access control (restaurant details are in Restaurants)
                     </p>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                    {userRoleFilter !== "login_logs" && userRoleFilter !== "pending" && (
-                      <div className="relative w-full sm:w-72">
-                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-                        <Input
-                          className="pl-9 bg-card"
-                          placeholder="Search owner, restaurant, email..."
-                          value={userSearchQuery}
-                          onChange={(e) => setUserSearchQuery(e.target.value)}
-                        />
-                      </div>
-                    )}
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => setShowDemoModal(true)}
-                      className="h-9 rounded-xl font-bold text-xs gap-1.5 shrink-0 cursor-pointer"
-                    >
-                      <Plus className="size-3.5" /> Add Demo (No OTP)
-                    </Button>
-                  </div>
+                  {userRoleFilter !== "login_logs" && userRoleFilter !== "pending" && (
+                    <div className="relative w-full sm:w-72">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+                      <Input
+                        className="pl-9 bg-card"
+                        placeholder="Search owner name, email, phone..."
+                        value={userSearchQuery}
+                        onChange={(e) => setUserSearchQuery(e.target.value)}
+                      />
+                    </div>
+                  )}
                 </div>
 
-                {/* Role & Engagement Filters */}
+                {/* Role & Verification Filters */}
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  {(["all", "owner", "demo", "empty_menu", "no_phone", "super_admin", "pending", "login_logs"] as const).map((r) => (
+                  {(["all", "owner", "suspended", "demo", "no_phone", "super_admin", "pending", "login_logs"] as const).map((r) => (
                     <button
                       key={r}
                       onClick={() => setUserRoleFilter(r)}
@@ -4087,16 +4066,13 @@ function AdminPage() {
                       )}
                     >
                       {r === "all" ? (
-                        `All Users (${users.length})`
+                        `All Accounts (${users.length})`
                       ) : r === "owner" ? (
                         `Owners (${users.filter((u) => u.role === "owner").length})`
+                      ) : r === "suspended" ? (
+                        `Suspended (${users.filter((u) => u.isBanned).length})`
                       ) : r === "demo" ? (
-                        `Demo • Admin (${users.filter((u) => u.isDemo).length})`
-                      ) : r === "empty_menu" ? (
-                        <span className="flex items-center gap-1.5">
-                          <span className="size-1.5 rounded-full bg-rose-500" />
-                          Empty Menus ({users.filter((u) => u.role === "owner" && u.dishCount === 0).length})
-                        </span>
+                        `Admin Demo (${users.filter((u) => u.isDemo).length})`
                       ) : r === "no_phone" ? (
                         `Mobile Pending (${users.filter((u) => !u.phoneVerified || !u.phone).length})`
                       ) : r === "super_admin" ? (
@@ -4429,17 +4405,31 @@ function AdminPage() {
                   </div>
                 ) : (
                   <>
-                    {/* Separated, Decluttered Mobile & Tablet User Cards (< 1024px) */}
+                    {/* Clean Authorization Mobile & Tablet Cards (< 1024px) */}
                     <div className="space-y-4 lg:hidden">
                       {visibleUsers.map((u) => (
                         <div
                           key={u.id}
-                          className="rounded-2xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-4"
+                          className={cn(
+                            "rounded-2xl border p-4 sm:p-5 shadow-xs space-y-3.5 transition-colors",
+                            u.isDemo
+                              ? "border-indigo-400/70 bg-indigo-500/[0.06] ring-1 ring-indigo-500/15"
+                              : u.isBanned
+                              ? "border-amber-400/70 bg-amber-500/[0.05]"
+                              : "border-border/80 bg-card"
+                          )}
                         >
-                          {/* Row 1: Owner Identity & Role/Status */}
+                          {/* Row 1: Account Identity & Role/Status */}
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className="size-11 rounded-xl bg-primary/10 text-primary font-bold text-sm flex items-center justify-center shrink-0">
+                              <div
+                                className={cn(
+                                  "size-11 rounded-xl font-bold text-sm flex items-center justify-center shrink-0",
+                                  u.isDemo
+                                    ? "bg-indigo-600 text-white"
+                                    : "bg-primary/10 text-primary"
+                                )}
+                              >
                                 {u.name.slice(0, 2).toUpperCase()}
                               </div>
                               <div className="min-w-0 space-y-0.5">
@@ -4468,8 +4458,8 @@ function AdminPage() {
                                 </span>
                               )}
                               {u.isDemo && (
-                                <span className="rounded-full px-2.5 py-0.5 text-[10px] font-bold bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25">
-                                  Demo • Admin Added
+                                <span className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider bg-indigo-600 text-white">
+                                  Admin Demo
                                 </span>
                               )}
                               {u.isBanned ? (
@@ -4482,34 +4472,9 @@ function AdminPage() {
                             </div>
                           </div>
 
-                          {/* Row 2: Clean Separated Restaurant & Menu Summary */}
-                          <div className="border-t border-border/50 pt-3.5 space-y-2.5">
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0 space-y-0.5">
-                                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
-                                  Restaurant
-                                </span>
-                                <span className="font-bold text-sm text-foreground truncate block">
-                                  {u.restaurantName}
-                                </span>
-                              </div>
-                              <span className="shrink-0 rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-bold uppercase text-foreground">
-                                {u.plan}
-                              </span>
-                            </div>
-
-                            {u.restaurantSlug && (
-                              <a
-                                href={`/menu/${u.restaurantSlug}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="text-xs font-mono text-primary hover:underline inline-flex items-center gap-1 break-all"
-                              >
-                                /menu/{u.restaurantSlug} <ExternalLink className="size-3 shrink-0" />
-                              </a>
-                            )}
-
-                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                          {/* Row 2: Verification & Contact Status */}
+                          <div className="border-t border-border/50 pt-3 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                               <span className="font-mono flex items-center gap-1.5">
                                 <Phone className="size-3.5 text-emerald-600 shrink-0" />
                                 {u.phone ? (
@@ -4518,24 +4483,12 @@ function AdminPage() {
                                   <span className="italic text-amber-600">Mobile Pending</span>
                                 )}
                               </span>
-                              {u.role !== "super_admin" && (
-                                <span
-                                  className={cn(
-                                    "rounded-full px-2.5 py-0.5 text-[11px] font-bold",
-                                    u.dishCount === 0
-                                      ? "bg-rose-500/10 text-rose-600 border border-rose-500/20"
-                                      : "bg-veg/10 text-veg"
-                                  )}
-                                >
-                                  {u.dishCount === 0 ? "Empty Menu" : `${u.dishCount} dishes • ${u.qrScans} scans`}
-                                </span>
-                              )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span
                                 className={cn(
-                                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border",
+                                  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold border",
                                   u.emailVerified
                                     ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
                                     : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
@@ -4546,7 +4499,7 @@ function AdminPage() {
                               </span>
                               <span
                                 className={cn(
-                                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border",
+                                  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold border",
                                   u.phoneVerified && u.phone
                                     ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
                                     : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
@@ -4558,8 +4511,8 @@ function AdminPage() {
                             </div>
                           </div>
 
-                          {/* Row 3: Activity Footer */}
-                          <div className="flex items-center justify-between text-xs text-muted-foreground border-t border-border/50 pt-3">
+                          {/* Row 3: Login Audit */}
+                          <div className="flex items-center justify-between text-xs text-muted-foreground border-t border-border/50 pt-2.5">
                             <span>
                               {u.loginCount} {u.loginCount === 1 ? "login" : "logins"}
                               {u.lastLoginMethod ? ` (${u.lastLoginMethod.replace("_", " ")})` : ""}
@@ -4576,30 +4529,46 @@ function AdminPage() {
                             </span>
                           </div>
 
-                          {/* Row 4: Spaced Actions */}
+                          {/* Row 4: Authorization Actions */}
                           {renderUserActions(u, true)}
                         </div>
                       ))}
                     </div>
 
-                    {/* Non-Clipping Responsive Desktop Table (>= 1024px) */}
+                    {/* Clean Authorization Desktop Table (>= 1024px) */}
                     <div className="hidden lg:block overflow-hidden rounded-2xl border bg-card shadow-soft">
                       <table className="w-full text-left text-sm">
                         <thead className="bg-secondary/50 text-[11px] font-bold uppercase tracking-wider text-muted-foreground border-b">
                           <tr>
                             <th className="px-4 py-3">Owner &amp; Contact</th>
-                            <th className="px-4 py-3">Restaurant &amp; Menu</th>
-                            <th className="px-4 py-3">Login Record</th>
-                            <th className="px-4 py-3">Plan / Role / Status</th>
-                            <th className="px-4 py-3 text-right">Actions</th>
+                            <th className="px-4 py-3">Verification</th>
+                            <th className="px-4 py-3">Access &amp; Logins</th>
+                            <th className="px-4 py-3 text-right">Authorization</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border/60">
                           {visibleUsers.map((u) => (
-                            <tr key={u.id} className="hover:bg-muted/20 transition-colors">
-                              <td className="px-4 py-3.5 max-w-[260px]">
+                            <tr
+                              key={u.id}
+                              className={cn(
+                                "transition-colors",
+                                u.isDemo
+                                  ? "bg-indigo-500/[0.06] hover:bg-indigo-500/[0.1] border-l-4 border-l-indigo-500"
+                                  : u.isBanned
+                                  ? "bg-amber-500/[0.04] hover:bg-amber-500/[0.08]"
+                                  : "hover:bg-muted/20"
+                              )}
+                            >
+                              <td className="px-4 py-3.5 max-w-[270px]">
                                 <div className="flex items-center gap-3 min-w-0">
-                                  <div className="size-9 rounded-xl bg-primary/10 text-primary font-bold text-sm flex items-center justify-center shrink-0">
+                                  <div
+                                    className={cn(
+                                      "size-9 rounded-xl font-bold text-sm flex items-center justify-center shrink-0",
+                                      u.isDemo
+                                        ? "bg-indigo-600 text-white"
+                                        : "bg-primary/10 text-primary"
+                                    )}
+                                  >
                                     {u.name.slice(0, 2).toUpperCase()}
                                   </div>
                                   <div className="min-w-0">
@@ -4621,119 +4590,12 @@ function AdminPage() {
                                 </div>
                               </td>
 
-                              <td className="px-4 py-3.5 max-w-[250px]">
-                                {u.restaurantSlug ? (
-                                  <>
-                                    <div className="flex items-center gap-1.5 min-w-0">
-                                      <Store className="size-3.5 text-primary shrink-0" />
-                                      <a
-                                        href={`/menu/${u.restaurantSlug}`}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="font-bold text-foreground text-xs hover:underline inline-flex items-center gap-1 truncate"
-                                        title={u.restaurantName}
-                                      >
-                                        <span className="truncate">{u.restaurantName}</span>
-                                        <ExternalLink className="size-3 text-muted-foreground shrink-0" />
-                                      </a>
-                                    </div>
-                                    <div className="text-[11px] font-mono text-muted-foreground truncate">
-                                      /menu/{u.restaurantSlug}
-                                    </div>
-                                    {u.role !== "super_admin" && (
-                                      <div className="mt-1 flex items-center gap-1.5">
-                                        <span
-                                          className={cn(
-                                            "rounded-full px-2 py-0.5 text-[10px] font-bold",
-                                            u.dishCount === 0
-                                              ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
-                                              : "bg-veg/10 text-veg"
-                                          )}
-                                        >
-                                          {u.dishCount === 0 ? "0 dishes — No Menu" : `${u.dishCount} dishes • ${u.qrScans} scans`}
-                                        </span>
-                                      </div>
-                                    )}
-                                  </>
-                                ) : (
-                                  <div className="font-medium text-muted-foreground text-xs flex items-center gap-1.5">
-                                    <Store className="size-3.5 shrink-0" />
-                                    <span>{u.restaurantName}</span>
-                                  </div>
-                                )}
-                              </td>
-
-                              <td className="px-4 py-3.5 text-xs whitespace-nowrap">
-                                <div className="flex items-center gap-1.5">
-                                  <span
-                                    className={cn(
-                                      "rounded-full px-2 py-0.5 text-[10px] font-extrabold",
-                                      u.loginCount > 0
-                                        ? "bg-primary/10 text-primary"
-                                        : "bg-muted text-muted-foreground"
-                                    )}
-                                  >
-                                    {u.loginCount} {u.loginCount === 1 ? "login" : "logins"}
-                                  </span>
-                                  {u.lastLoginMethod && (
-                                    <span className="text-[10px] font-semibold uppercase text-muted-foreground">
-                                      {u.lastLoginMethod.replace("_", " ")}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="mt-1 text-[11px] text-muted-foreground">
-                                  {u.lastLoginAt
-                                    ? `Last: ${new Date(u.lastLoginAt).toLocaleString("en-IN", {
-                                        day: "numeric",
-                                        month: "short",
-                                        hour: "2-digit",
-                                        minute: "2-digit",
-                                      })}`
-                                    : `Joined: ${u.joinedDate}`}
-                                </div>
-                              </td>
-
                               <td className="px-4 py-3.5 whitespace-nowrap">
-                                <div className="flex flex-col items-start gap-1">
-                                  <div className="flex items-center gap-1.5">
+                                <div className="flex flex-col items-start gap-1.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
                                     <span
                                       className={cn(
-                                        "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider",
-                                        u.plan === "enterprise"
-                                          ? "bg-amber-100 text-amber-900 border border-amber-300"
-                                          : u.plan === "pro"
-                                          ? "bg-primary/10 text-primary border border-primary/20"
-                                          : "bg-secondary text-muted-foreground"
-                                      )}
-                                    >
-                                      {u.plan}
-                                    </span>
-                                    {u.email === "menulyofficial@gmail.com" ? (
-                                      <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 inline-flex items-center gap-1">
-                                        <ShieldCheck className="size-3" /> Master
-                                      </span>
-                                    ) : (
-                                      <span
-                                        className={cn(
-                                          "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
-                                          u.role === "super_admin"
-                                            ? "bg-purple-100 text-purple-900 border border-purple-200"
-                                            : "bg-muted text-foreground"
-                                        )}
-                                      >
-                                        {u.role === "super_admin" ? "Admin" : "Owner"}
-                                      </span>
-                                    )}
-                                    {u.isDemo && (
-                                      <span className="rounded-full px-2 py-0.5 text-[10px] font-bold bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25">
-                                        Demo • Admin
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-1">
-                                    <span
-                                      className={cn(
-                                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border",
+                                        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold border",
                                         u.emailVerified
                                           ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
                                           : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
@@ -4743,7 +4605,7 @@ function AdminPage() {
                                     </span>
                                     <span
                                       className={cn(
-                                        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border",
+                                        "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold border",
                                         u.phoneVerified && u.phone
                                           ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
                                           : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20"
@@ -4753,11 +4615,32 @@ function AdminPage() {
                                     </span>
                                   </div>
                                   {u.isDemo && (
-                                <span className="rounded-full px-2.5 py-0.5 text-[10px] font-bold bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25">
-                                  Demo • Admin Added
-                                </span>
-                              )}
-                              {u.isBanned ? (
+                                    <span className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider bg-indigo-600 text-white">
+                                      Admin Demo
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+
+                              <td className="px-4 py-3.5 text-xs whitespace-nowrap">
+                                <div className="flex items-center gap-1.5">
+                                  {u.email === "menulyofficial@gmail.com" ? (
+                                    <span className="rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 inline-flex items-center gap-1">
+                                      <ShieldCheck className="size-3" /> Master
+                                    </span>
+                                  ) : (
+                                    <span
+                                      className={cn(
+                                        "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
+                                        u.role === "super_admin"
+                                          ? "bg-purple-100 text-purple-900 border border-purple-200"
+                                          : "bg-muted text-foreground"
+                                      )}
+                                    >
+                                      {u.role === "super_admin" ? "Admin" : "Owner"}
+                                    </span>
+                                  )}
+                                  {u.isBanned ? (
                                     <span
                                       className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25"
                                       title={u.banReason || "Account Suspended by Administration"}
@@ -4770,9 +4653,31 @@ function AdminPage() {
                                     </span>
                                   )}
                                 </div>
+                                <div className="mt-1.5 flex items-center gap-1.5">
+                                  <span
+                                    className={cn(
+                                      "rounded-full px-2 py-0.5 text-[10px] font-extrabold",
+                                      u.loginCount > 0
+                                        ? "bg-primary/10 text-primary"
+                                        : "bg-muted text-muted-foreground"
+                                    )}
+                                  >
+                                    {u.loginCount} {u.loginCount === 1 ? "login" : "logins"}
+                                  </span>
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {u.lastLoginAt
+                                      ? `Last: ${new Date(u.lastLoginAt).toLocaleString("en-IN", {
+                                          day: "numeric",
+                                          month: "short",
+                                          hour: "2-digit",
+                                          minute: "2-digit",
+                                        })}`
+                                      : `Joined: ${u.joinedDate}`}
+                                  </span>
+                                </div>
                               </td>
 
-                              <td className="px-4 py-3.5 text-right max-w-[260px]">
+                              <td className="px-4 py-3.5 text-right max-w-[280px]">
                                 {renderUserActions(u)}
                               </td>
                             </tr>

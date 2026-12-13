@@ -1922,10 +1922,14 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
         );
       }
 
-      // GET /api/admin/users (Strictly verified email accounts, showing independent email + mobile status)
+      // GET /api/admin/users (Strictly verified email accounts, excluding synthetic @menuly.test fixtures)
       if (pathname === "/api/admin/users" && request.method === "GET") {
         const users = await prisma.user.findMany({
-          where: { isVerified: true, deletedAt: null },
+          where: {
+            isVerified: true,
+            deletedAt: null,
+            NOT: { email: { endsWith: "@menuly.test" } },
+          },
           orderBy: { createdAt: "desc" },
           select: {
             id: true,
@@ -2195,6 +2199,21 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
             banReason: isBanned ? banReason : null,
           },
         });
+
+        // Synchronize owner's restaurants so suspended owners disappear from live/admin restaurants
+        const ownerRestaurants = await prisma.restaurant.findMany({
+          where: { ownerId: body.userId, deletedAt: null },
+          select: { slug: true },
+        });
+        await prisma.restaurant.updateMany({
+          where: { ownerId: body.userId, deletedAt: null },
+          data: { isActive: !isBanned },
+        });
+        for (const r of ownerRestaurants) {
+          invalidatePublicMenuCache(r.slug);
+        }
+        invalidateUserRestaurantCache(body.userId);
+        invalidateSitemapCache();
 
         if (isBanned) {
           await prisma.session.deleteMany({ where: { userId: body.userId } }).catch(() => {});
@@ -2679,6 +2698,11 @@ export async function handleApiRoute(request: Request): Promise<Response | null>
           where: { id: body.id },
           data: { isActive: !current.isActive },
         });
+        invalidatePublicMenuCache(updated.slug);
+        if (updated.ownerId) {
+          invalidateUserRestaurantCache(updated.ownerId);
+        }
+        invalidateSitemapCache();
         return json({ success: true, status: updated.isActive ? "active" : "suspended" });
       }
 

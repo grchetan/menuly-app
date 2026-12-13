@@ -90,8 +90,14 @@ describe("Menuly Integration, Security, SEO & Responsive UI Suite", () => {
       await prisma.order.deleteMany({ where: { id: { in: cleanupOrderIds } } }).catch(() => {});
     }
     if (testRestId) {
+      await prisma.order.deleteMany({ where: { restaurantId: testRestId } }).catch(() => {});
       await prisma.menuItem.deleteMany({ where: { restaurantId: testRestId } }).catch(() => {});
       await prisma.category.deleteMany({ where: { restaurantId: testRestId } }).catch(() => {});
+      await prisma.restaurant.delete({ where: { id: testRestId } }).catch(() => {});
+    }
+    if (testUserId) {
+      await prisma.session.deleteMany({ where: { userId: testUserId } }).catch(() => {});
+      await prisma.user.delete({ where: { id: testUserId } }).catch(() => {});
     }
   });
 

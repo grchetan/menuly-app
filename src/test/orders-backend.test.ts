@@ -37,6 +37,10 @@ describe("Table-Wise Dine-In Order Engine & POS Suite", () => {
         where: { id: { in: createdOrderIds } },
       }).catch(() => {});
     }
+    if (restaurantId) {
+      await prisma.order.deleteMany({ where: { restaurantId } }).catch(() => {});
+      await prisma.restaurant.delete({ where: { id: restaurantId } }).catch(() => {});
+    }
   });
 
   it("fails when placing an empty order", async () => {

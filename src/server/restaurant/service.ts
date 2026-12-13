@@ -1506,7 +1506,15 @@ export async function getAllRestaurantsForAdmin() {
   const restaurants = await prisma.restaurant.findMany({
     where: {
       deletedAt: null,
-      OR: [{ ownerId: null }, { owner: { is: { deletedAt: null } } }],
+      NOT: { slug: "vitest-orders-bistro" },
+      owner: {
+        is: {
+          deletedAt: null,
+          isVerified: true,
+          isBanned: false,
+          NOT: { email: { endsWith: "@menuly.test" } },
+        },
+      },
     },
     include: {
       owner: {
