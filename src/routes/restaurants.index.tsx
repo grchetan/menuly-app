@@ -78,6 +78,8 @@ interface CommunityRestaurant {
   isPureVeg: boolean;
   isFeatured: boolean;
   galleryPhotos: string[];
+  categoryNames?: string[];
+  dishNames?: string[];
   categoryCount: number;
   dishCount: number;
   menuViews: number;
@@ -115,6 +117,7 @@ function RestaurantCommunityPage() {
   );
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCity, setSelectedCity] = useState<string>("all");
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"popular" | "views" | "visits" | "newest" | "name">("popular");
   const [openingSlug, setOpeningSlug] = useState<string | null>(null);
 
@@ -140,28 +143,64 @@ function RestaurantCommunityPage() {
 
   const restaurants = data?.restaurants || [];
 
-  // Extract unique cities
+  // Extract unique cities (normalize case & include every real location)
   const availableCities = useMemo(() => {
-    const set = new Set<string>();
+    const map = new Map<string, string>();
     restaurants.forEach((r) => {
-      if (r.city && r.city.trim() && r.city.toLowerCase() !== "india") {
-        set.add(r.city.trim());
+      const raw = r.city?.trim();
+      if (raw && raw.toLowerCase() !== "india") {
+        const key = raw.toLowerCase();
+        if (!map.has(key)) map.set(key, raw);
       }
     });
-    return Array.from(set).sort();
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [restaurants]);
 
-  // Client-side filtering by search term & city
+  // Extract all menu categories across restaurants (case-insensitive deduped + restaurant counts)
+  const availableCategories = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>();
+    restaurants.forEach((r) => {
+      const seenForRest = new Set<string>();
+      (r.categoryNames || []).forEach((cat) => {
+        const clean = cat.trim();
+        if (!clean) return;
+        const key = clean.toLowerCase();
+        if (seenForRest.has(key)) return;
+        seenForRest.add(key);
+        const existing = counts.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          counts.set(key, { label: clean, count: 1 });
+        }
+      });
+    });
+    return Array.from(counts.values()).sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label)
+    );
+  }, [restaurants]);
+
+  // Client-side filtering by search term, city, and category
   const filteredRestaurants = useMemo(() => {
     return restaurants.filter((r) => {
-      // City filter
+      // City / Location filter
       if (selectedCity !== "all") {
         if (r.city.toLowerCase() !== selectedCity.toLowerCase()) {
           return false;
         }
       }
 
-      // Search term filter
+      // Category filter ("all", "pure_veg", or specific menu category)
+      if (selectedCategory === "pure_veg") {
+        if (!r.isPureVeg) return false;
+      } else if (selectedCategory !== "all") {
+        const cats = r.categoryNames || [];
+        if (!cats.some((c) => c.toLowerCase() === selectedCategory.toLowerCase())) {
+          return false;
+        }
+      }
+
+      // Search term filter (restaurant name, city, address, description, slug, categories, or dish names)
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase().trim();
         const matchName = r.name.toLowerCase().includes(query);
@@ -169,14 +208,16 @@ function RestaurantCommunityPage() {
         const matchAddress = r.address ? r.address.toLowerCase().includes(query) : false;
         const matchDesc = r.description ? r.description.toLowerCase().includes(query) : false;
         const matchSlug = r.slug.toLowerCase().includes(query);
-        if (!matchName && !matchCity && !matchAddress && !matchDesc && !matchSlug) {
+        const matchCat = (r.categoryNames || []).some((c) => c.toLowerCase().includes(query));
+        const matchDish = (r.dishNames || []).some((d) => d.toLowerCase().includes(query));
+        if (!matchName && !matchCity && !matchAddress && !matchDesc && !matchSlug && !matchCat && !matchDish) {
           return false;
         }
       }
 
       return true;
     });
-  }, [restaurants, selectedCity, searchTerm]);
+  }, [restaurants, selectedCity, selectedCategory, searchTerm]);
 
   const handleShareRestaurant = (r: CommunityRestaurant, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -302,7 +343,7 @@ function RestaurantCommunityPage() {
                     aria-label="Filter restaurants by city"
                     className="w-full h-11 pl-8 pr-7 rounded-xl font-semibold bg-card border border-border/80 text-foreground text-xs focus:ring-1 focus:ring-primary cursor-pointer truncate shadow-xs"
                   >
-                    <option value="all">All Locations</option>
+                    <option value="all">All Locations ({restaurants.length})</option>
                     {availableCities.map((c) => (
                       <option key={c} value={c}>
                         {c}
@@ -318,18 +359,95 @@ function RestaurantCommunityPage() {
         {/* ------------------------------------------------------------- */}
         {/* RESTAURANTS DIRECTORY GRID                                    */}
         {/* ------------------------------------------------------------- */}
-        <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-8">
+        <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6">
+          {/* Interactive All-Categories Strip (All Categories + Pure Veg + Every Menu Category) */}
+          {restaurants.length > 0 && (
+            <div className="mb-5 flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory("all");
+                  if (selectedCity !== "all") setSelectedCity("all");
+                }}
+                className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                  selectedCategory === "all" && selectedCity === "all"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "bg-card border border-border/80 text-muted-foreground hover:text-foreground hover:border-primary/40"
+                }`}
+              >
+                All Categories ({restaurants.length})
+              </button>
+
+              {restaurants.some((r) => r.isPureVeg) && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory((prev) => (prev === "pure_veg" ? "all" : "pure_veg"))}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                    selectedCategory === "pure_veg"
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "bg-card border border-border/80 text-muted-foreground hover:text-foreground hover:border-primary/40"
+                  }`}
+                >
+                  Pure Veg ({restaurants.filter((r) => r.isPureVeg).length})
+                </button>
+              )}
+
+              {availableCategories.map((cat) => {
+                const isSelected = selectedCategory.toLowerCase() === cat.label.toLowerCase();
+                return (
+                  <button
+                    key={cat.label}
+                    type="button"
+                    onClick={() =>
+                      setSelectedCategory((prev) =>
+                        prev.toLowerCase() === cat.label.toLowerCase() ? "all" : cat.label
+                      )
+                    }
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                      isSelected
+                        ? "bg-primary text-primary-foreground shadow-xs"
+                        : "bg-card border border-border/80 text-muted-foreground hover:text-foreground hover:border-primary/40"
+                    }`}
+                  >
+                    {cat.label} ({cat.count})
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Results Summary */}
-          <div className="flex items-center justify-between pb-4 border-b border-border/60 text-xs text-muted-foreground">
-            <span>
-              Showing <strong className="text-foreground">{filteredRestaurants.length}</strong> of {restaurants.length} active digital restaurants
-            </span>
-            {(searchTerm || selectedCity !== "all") && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-border/60 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                Showing <strong className="text-foreground">{filteredRestaurants.length}</strong> of {restaurants.length} active digital restaurants
+              </span>
+              {selectedCity !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCity("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2.5 py-0.5 text-[11px] font-bold hover:bg-primary/20 cursor-pointer"
+                >
+                  Location: {selectedCity} ×
+                </button>
+              )}
+              {selectedCategory !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary px-2.5 py-0.5 text-[11px] font-bold hover:bg-primary/20 cursor-pointer"
+                >
+                  Category: {selectedCategory === "pure_veg" ? "Pure Veg" : selectedCategory} ×
+                </button>
+              )}
+            </div>
+            {(searchTerm || selectedCity !== "all" || selectedCategory !== "all") && (
               <button
                 type="button"
                 onClick={() => {
                   setSearchTerm("");
                   setSelectedCity("all");
+                  setSelectedCategory("all");
                 }}
                 className="text-primary hover:underline font-semibold cursor-pointer"
               >
@@ -377,6 +495,7 @@ function RestaurantCommunityPage() {
                 onClick={() => {
                   setSearchTerm("");
                   setSelectedCity("all");
+                  setSelectedCategory("all");
                 }}
                 className="rounded-xl font-bold"
               >

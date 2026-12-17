@@ -15,6 +15,8 @@ export interface CommunityRestaurantSummary {
   isPureVeg: boolean;
   isFeatured: boolean;
   galleryPhotos: string[];
+  categoryNames?: string[];
+  dishNames?: string[];
   categoryCount: number;
   dishCount: number;
   menuViews: number;
@@ -107,6 +109,16 @@ export async function getCommunityRestaurants(params: {
   const restaurants = await prisma.restaurant.findMany({
     where: whereClause,
     include: {
+      categories: {
+        select: { name: true },
+        orderBy: { position: "asc" },
+      },
+      menuItems: {
+        where: { available: true },
+        select: { name: true },
+        orderBy: { position: "asc" },
+        take: 40,
+      },
       _count: {
         select: {
           categories: true,
@@ -134,6 +146,21 @@ export async function getCommunityRestaurants(params: {
       gallery = r.galleryPhotos.filter((p): p is string => typeof p === "string");
     }
 
+    const categoryNames = Array.from(
+      new Set(
+        (r.categories || [])
+          .map((c) => c.name?.trim())
+          .filter((name): name is string => Boolean(name))
+      )
+    );
+    const dishNames = Array.from(
+      new Set(
+        (r.menuItems || [])
+          .map((item) => item.name?.trim())
+          .filter((name): name is string => Boolean(name))
+      )
+    );
+
     return {
       id: r.id,
       name: r.name,
@@ -148,6 +175,8 @@ export async function getCommunityRestaurants(params: {
       isPureVeg: r.isPureVeg,
       isFeatured: r.isFeatured,
       galleryPhotos: gallery,
+      categoryNames,
+      dishNames,
       categoryCount: r._count.categories,
       dishCount: r._count.menuItems,
       menuViews: r._count.qrScans,
